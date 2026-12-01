@@ -2,7 +2,7 @@
 
 A Python toolkit connecting CP2K output reading, traceable post-processing, and
 non-destructive input generation. The original MVP planning baseline is preserved in
-[the roadmap](docs/roadmap.md). **v0.4.9 preliminary implementation**, not a production
+[the roadmap](docs/roadmap.md). **v0.5.0 preliminary implementation**, not a production
 release certified with actual CP2K runs.
 
 cp2kkit is an independent CP2K toolkit, not an internal component of a workflow
@@ -48,7 +48,21 @@ input generation; version 0.3.3 adds BHandHLYP, M06-2X and configurable PBEh.
 All 21 referenced DFT selections now have bounded generation support; this is
 not full Multiwfn feature/combination coverage.
 
-## Current version: 0.4.9
+## Current version: 0.5.0
+
+PKG-1 adds lightweight GitHub Actions CI for core-only Python 3.10–3.14
+and for `[plot,ui]` on Python 3.10 and 3.12. Run
+`python scripts/check_packaging.py --metadata-only` to audit `pyproject.toml`
+and `MANIFEST.in`. With `setuptools>=77` already installed, run
+`python scripts/check_packaging.py --run-sdist-tests` to build and inspect an
+sdist and wheel offline, test the extracted sdist, and smoke-test the wheel in a
+clean virtual environment without extras. Installation uses pip or uv.
+
+The core remains standard-library only, and exchange schema **0.1.0** is
+unchanged. Whole-project licensing remains an explicit owner decision; these
+checks do not imply PyPI publication or CP2K certification.
+
+## Retained optimization criteria and trajectory matching (0.4.9)
 
 Read supported GEO_OPT/CELL_OPT convergence criteria from CP2K 2026.x `OPT|`
 blocks and legacy output. Inspect the observations in `report` and `parse`,

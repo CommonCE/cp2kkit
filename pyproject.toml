@@ -4,11 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cp2kkit"
-version = "0.4.9"
+version = "0.5.0"
 description = "CP2K analysis and non-destructive input generation with explicit units and provenance"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
+keywords = ["cp2k", "computational-chemistry", "dft", "xtb", "cube", "post-processing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
 # Preserve notices and terms; this does not assign a whole-project license.
 license-files = [
     "THIRD_PARTY_NOTICES.md",
@@ -24,5 +38,22 @@ viewer = ["cp2kkit-viewer>=0.1.0"]
 [project.scripts]
 cp2kkit = "cp2kkit.cli:main"
 
+[project.urls]
+Repository = "https://github.com/CommonCE/cp2kkit"
+Issues = "https://github.com/CommonCE/cp2kkit/issues"
+Changelog = "https://github.com/CommonCE/cp2kkit/blob/main/CHANGELOG.md"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+target-version = "py310"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/cp2kkit"]
+ignore_missing_imports = true

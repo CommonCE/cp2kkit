@@ -1,4 +1,4 @@
-# Development handoff: 0.4.9 and follow-up priorities
+# Development handoff: 0.5.0 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**. This is a reference label for this document.
 
@@ -22,7 +22,61 @@ the full generation/parsing/Shermo chain to periodic surface partial-Hessian
 adsorbate vibrations and external Shermo `imode=1`.
 A future internal engine remains a separate task.
 
-## Current handoff: 0.4.9
+## Current handoff: 0.5.0
+
+The working-tree software version is **0.5.0** with exchange schema **0.1.0**.
+This stage completes **PKG-1** (Stage 1 of the
+[0.5.x release sequence](roadmap.md#planned-05x-release-sequence)):
+
+- **Metadata and manifest audit (`pyproject.toml`, `MANIFEST.in`,
+  `src/cp2kkit/__init__.py`):** synchronizes software version `0.5.0` while
+  keeping runtime `dependencies = []`, `requires-python = ">=3.10"`, isolated
+  optional extras (`plot`, `ui`, `viewer`), and unchanged `license-files`
+  (`THIRD_PARTY_NOTICES.md`, `third_party/multiwfn/TERMS.md`,
+  `third_party/multiwfn/PROVENANCE.md`) with no `license` field or `License ::`
+  classifier. Adds verified GitHub URLs, keywords, non-license trove
+  classifiers, optional `[tool.ruff]`/`[tool.mypy]` configuration, and explicit
+  `MANIFEST.in` pruning for `local-notes`, `test-workspace`, `.venv`, `build`,
+  and `dist` while including `.github/*.yml`, `scripts/*.py`, and
+  `tests/fixtures/cp2kkit-diff-angstrom.cube`.
+- **Offline packaging verification (`scripts/check_packaging.py`,
+  `tests/test_packaging.py`, `tests/test_project_text.py`):** pure
+  standard-library audit (including a Python 3.10 TOML subset fallback) that
+  validates metadata/manifest policy, builds sdist and wheel offline via
+  `setuptools.build_meta` inside a temporary directory (wheel built from the
+  extracted sdist), verifies sentinel exclusion, SHA-256 byte matches,
+  `PKG-INFO`/`METADATA`, `entry_points.txt`, and `dist-info/licenses/`,
+  optionally runs `unittest` inside the extracted sdist, and executes nine
+  out-of-tree isolated smoke checks in a clean `--no-deps` venv (`pip` or `uv`).
+  Also fixes 80-column PTY path-folding tolerance in
+  `tests/test_analysis_tui.py` for long extracted-sdist paths.
+- **Lightweight GitHub Actions CI (`.github/workflows/ci.yml`):** defines
+  least-privilege (`contents: read`) workflows for core-only Python `3.10`–`3.14`,
+  `[plot,ui]` extras on `3.10`/`3.12`, offline packaging + extracted-sdist
+  tests on `3.12`, and optional Ruff `E9,F63,F7,F82` static checks, with no
+  PyPI publication step.
+- **Closeout checks actually run (Linux):**
+  - Python 3.12.16 full environment (with Matplotlib and Rich): **780** tests
+    passed, **0** skipped; `compileall` (temp `PYTHONPYCACHEPREFIX`),
+    `cp2kkit --version` (`cp2kkit 0.5.0`), and `git diff --check` passed.
+  - Python 3.12.16 core-only environment (no optional extras): **780** tests
+    run, **6** optional Matplotlib skips, exit `0`.
+  - Python 3.14.10 core-only environment (no optional extras): **780** tests
+    run, **6** optional Matplotlib skips, `compileall` exit `0`.
+  - Offline sdist/wheel build and clean-venv install smoke
+    (`scripts/check_packaging.py --run-sdist-tests --json` with Python 3.14.10
+    and `setuptools 84.2.1`): built `cp2kkit-0.5.0.tar.gz` (193 members) and
+    `cp2kkit-0.5.0-py3-none-any.whl` (54 members), passed extracted-sdist
+    `unittest`, and passed all 9 isolated clean-venv smoke checks with both
+    `--installer pip` and `--installer uv`.
+  - **Not locally tested / unverified:** Python `3.10`, `3.11`, and `3.13`
+    interpreters, live GitHub Actions execution, Ruff/mypy execution (neither
+    tool installed locally), PyPI publication, and native CP2K execution.
+- **Deferred (next stages):** **DOC-1** (documentation streamlining/archiving)
+  and **AGENT-1** (read-only local stdio MCP MVP) remain planned in the
+  [0.5.x release sequence](roadmap.md#planned-05x-release-sequence).
+
+## Historical handoff: 0.4.9
 
 The working-tree software version is **0.4.9** with exchange schema **0.1.0**.
 This stage completes bounded read-only GEO_OPT/CELL_OPT convergence criteria
@@ -61,9 +115,11 @@ observation and explicit trajectory-step association:
     separation, and cross-system `- Atoms:` mismatch rejection); these checks
     do not certify general CP2K execution, real X11 viewer rendering, `CG`/
     `LBFGS` native line-search outputs, or scientific validity.
-- **Deferred (next stages):** `0.5.0` packaging/CI/PyPI/MCP (`AGENT-1`) and
-  documentation restructuring (`DOC-1`) remain separate work. See the
-  [optimization observation contract](geo-opt-contract.md).
+- **Deferred (next stages):** sequential `0.5.x` stages — `PKG-1`
+  (packaging/CI), `DOC-1` (documentation streamlining/archiving), and `AGENT-1`
+  (read-only local stdio MCP MVP) — remain separate planned work; see the
+  [planned 0.5.x release sequence](roadmap.md#planned-05x-release-sequence) and
+  the [optimization observation contract](geo-opt-contract.md).
 
 ## Historical handoff: 0.4.7
 

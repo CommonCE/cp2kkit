@@ -246,7 +246,7 @@ class AnalysisMenuTests(unittest.TestCase):
         self.assertNotIn('\x1b', log)
         self.assertIn('observed records: energy=1, SCF=1', log)
         self.assertIn('Native grid axis: z; planes: 2', log)
-        self.assertIn(f'Full path: {self.structure.resolve()}', log)
+        self.assertIn(f'Full path: {self.structure.resolve()}', log.replace('\r\n', '').replace('\n', ''))
         self.assertTrue(output.is_file())
         self.assertTrue(planar.is_file())
         if find_spec('matplotlib'):

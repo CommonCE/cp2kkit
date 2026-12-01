@@ -1,6 +1,43 @@
 # Development status and next steps
 
-Current software: **0.4.9**; schema: **0.1.0**.
+Current software: **0.5.0**; schema: **0.1.0**.
+
+## Planned 0.5.x release sequence
+
+Status: **PKG-1 implemented in 0.5.0**; **DOC-1** and **AGENT-1** remain
+planned. The `0.5.x` cycle has three
+infrastructure and interface stages sequentially while keeping the core package
+pure Python standard library, preserving exchange schema **0.1.0** (unless an
+explicit breaking schema decision is made separately), and preserving existing
+CLI exit codes (`0/2/3/4/5/6/7`), main-menu numbering (`1–7`), and
+non-destructive evidence rules. No delivery dates, package publication, or
+native CP2K certification are implied.
+
+| Order | Stage ID | Scope | Acceptance boundary |
+|---|---|---|---|
+| 1 | **PKG-1** (implemented in 0.5.0) | Lightweight CI (supported Python 3.10+ versions, core-only and optional `[plot,ui]` matrices), `unittest`/`compileall`/text-link checks, `pyproject.toml`/`MANIFEST.in` audit, and offline sdist/wheel build plus clean-venv install smoke checks | Keep the standard-library core isolated from optional extras (`plot`, `ui`, `viewer`, future `mcp`). Add only verified metadata/links; licensing and any public PyPI release remain explicit owner decisions with [third-party notices](../THIRD_PARTY_NOTICES.md) and [Multiwfn terms](../third_party/multiwfn/TERMS.md) unchanged and explicit. |
+| 2 | **DOC-1** | Streamline `README.md` and `docs/roadmap.md` so current capabilities, Quick start, and active priorities stay concise; archive closed 0.2.x–0.4.x narratives and historical validation logs into dedicated records | Keep all existing local Markdown links resolving (`tests/test_project_text.py`), preserve version provenance, scientific/validation boundaries, third-party notices, and historical evidence without rewriting past validation claims. |
+| 3 | **AGENT-1** | Define stable read-only tool/error contracts and add an optional thin local stdio MCP adapter over shared core read-only logic (starting with project discovery, output parsing, and quality assessment; bounded read-only extensions only after contracts are fixed) | Keep MCP strictly optional (standard-library core and CLI/TUI stay independent). Enforce protocol-only stdout, non-TTY safety, explicit workspace/path boundaries, structured domain errors, and evidence/`null` preservation; never auto-run CP2K, Shermo, or schedulers. Test schemas, ambiguity, malformed/truncated outputs, and core-only isolation; claim host integration only after an actual client smoke test. |
+
+**Deferred outside this initial 0.5.x sequence:** `AGENT-2` (preview/protected
+generation), `AGENT-3` (capabilities/remote adapters), `ARC-3`, `PERF-1`,
+`ROB-1`, `TEST-1`, coordinated `cp2kkit-viewer` release packaging, and broader
+native CP2K validation remain separate backlog items unless explicitly scheduled
+in a later `0.5.x` round. See the
+[Agent integration and optional MCP track](#planned-agent-integration-and-optional-mcp-support)
+and [review follow-up backlog](#review-follow-up-backlog) below for detailed
+acceptance boundaries.
+
+## 0.5.0 packaging, CI, and clean-venv checks (PKG-1)
+
+- Add core-only CI for Python 3.10–3.14, `[plot,ui]` checks on 3.10 and
+  3.12, and separate packaging and Ruff checks.
+- Audit project metadata and the manifest; build and inspect an offline sdist
+  and a wheel built from it, with optional extracted-sdist regression tests.
+  Smoke-test the wheel from a clean virtual environment without dependencies.
+- Keep the standard-library core, schema **0.1.0**, CLI exit codes and main-menu
+  numbering unchanged. Licensing and PyPI publication remain owner decisions;
+  packaging checks do not certify native CP2K execution.
 
 ## 0.4.9 optimization criteria and trajectory matching
 
@@ -19,7 +56,9 @@ Current software: **0.4.9**; schema: **0.1.0**.
   exit codes (`0/2/3/4/5/6/7`), and main-menu numbering (`1–7`).
 - See the [observation contract](geo-opt-contract.md) and
   [development handoff](development-handoff.md) for closeout checks and limits.
-  `0.5.0` packaging/CI/MCP and broad native certification remain separate work.
+  This work is separate from the sequential
+  [0.5.x release plan](#planned-05x-release-sequence) (`PKG-1`, `DOC-1`,
+  `AGENT-1`) and broad native certification.
 
 ## 0.4.8 optional companion viewer CLI/TUI integration
 
@@ -437,8 +476,10 @@ source inputs remained unchanged. Version/text/link checks, compileall and
 
 Status: **planned, not implemented**. This is a parallel development track to
 scientific feature coverage, not a claim of an available MCP server, registered
-host tools, or downstream-platform compatibility. No release version or delivery date
-is assigned yet.
+host tools, or downstream-platform compatibility. **AGENT-1** is scheduled as
+Stage 3 of the [planned 0.5.x release sequence](#planned-05x-release-sequence)
+(following `PKG-1` and `DOC-1`); **AGENT-2** and **AGENT-3** remain unassigned,
+and no delivery dates are set.
 
 ### Scope and architecture
 
@@ -816,7 +857,7 @@ A runnable preliminary implementation **does not equal complete production accep
 
 ## Review follow-up backlog
 
-These are deferred review recommendations, not implemented features or fixed dates.
+Recommendations remain deferred unless marked complete; no fixed dates are implied.
 In 0.2.5, BUG-1, ARC-4, CLI-1 and ARC-1 are completed with regression coverage.
 Keep future rounds small and independently testable; no mass renaming/refactoring.
 
@@ -829,9 +870,9 @@ Keep future rounds small and independently testable; no mass renaming/refactorin
 | MNT-1 | Consider smaller CubeReader header/interpretation units when needed | Preserve bounded streaming, explicit unit/meaning assertions and source identity checks. Exhaustive semantics tests should precede extraction; no inference from magnitudes/charges. |
 | MNT-2 | Share only truly common numeric conversion primitives | structure_formats already reuses structure.floats. Preserve context-specific errors, integer rules, Fortran exponents, finite checks and CIF uncertainty handling; avoid a permissive universal parser. |
 | MNT-3 | Revisit structured settings/models only when semantic consumers require them | Intentionally defer dataclass/settings redesign. Keep original strings/evidence and null distinct from zero; do not normalize or merge physical settings implicitly. |
-| PKG-1 | Add lightweight CI, optional lint/type checks and packaging metadata/checks | Keep unittest/compileall, standard-library core and optional Rich/plotting isolation. Add only verified links/authorship; the owner decides licensing and unresolved upstream terms remain explicit. No package release is implied. |
+| PKG-1 | Lightweight CI, optional lint/type configuration and packaging verification (completed in 0.5.0 as Stage 1 of the [0.5.x release sequence](#planned-05x-release-sequence)) | Keep unittest/compileall, standard-library core and optional Rich/plotting isolation. Add only verified links/authorship; the owner decides licensing and unresolved upstream terms remain explicit. No package release is implied. |
 | TEST-1 | Expand bounded/property-style edge-case matrices incrementally | Use unittest loops/deterministic cases without new mandatory dependencies. Extend filesystem errors, parser segmentation and generator combinations; build on existing collision/race/inode-aware rollback tests rather than claiming these are absent. |
-| DOC-1 | Streamline documentation during 0.5 preparation | Make current capabilities and Quick start easy to find. Archive closed-version details from `README.md` and `docs/roadmap.md` in dedicated records; keep existing links working and preserve version provenance, validation limits and historical evidence. |
+| DOC-1 | Streamline documentation during 0.5 preparation (queued as Stage 2 of the [0.5.x release sequence](#planned-05x-release-sequence)) | Make current capabilities and Quick start easy to find. Archive closed-version details from `README.md` and `docs/roadmap.md` in dedicated records; keep existing links working and preserve version provenance, validation limits and historical evidence. |
 
 Hard-link portability is a compatibility enhancement, not evidence that current
 rollback overwrites files. Refactoring is not automatically low-risk where physical

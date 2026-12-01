@@ -6,4 +6,11 @@ include examples/vibration-contract/water.xyz
 recursive-include tests *.py
 recursive-include tests/fixtures *
 recursive-include third_party *.md
-global-exclude __pycache__ *.py[cod]
+recursive-include .github *.yml
+recursive-include scripts *.py
+prune local-notes
+prune test-workspace
+prune .venv
+prune build
+prune dist
+global-exclude __pycache__ *.py[cod] *.wfn *.chk WAVECAR CHGCAR

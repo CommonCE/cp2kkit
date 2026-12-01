@@ -10,10 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def maintained_files():
-    paths = list(ROOT.glob('*.md')) + [ROOT/'pyproject.toml', ROOT/'.gitignore']
-    for directory in ('.agents', 'docs', 'third_party', 'src', 'tests'):
+    paths = list(ROOT.glob('*.md')) + [ROOT/'pyproject.toml', ROOT/'.gitignore', ROOT/'MANIFEST.in']
+    sources = {directory: {'.md', '.py'} for directory in ('.agents', 'docs', 'third_party', 'src', 'tests')}
+    sources.update({'scripts': {'.py'}, '.github': {'.yml', '.yaml'}})
+    for directory, suffixes in sources.items():
         paths.extend(path for path in (ROOT/directory).rglob('*')
-                     if path.is_file() and path.suffix in {'.md', '.py'})
+                     if path.is_file() and path.suffix in suffixes)
     return sorted(set(paths))
 
 

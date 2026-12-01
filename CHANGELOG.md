@@ -8,6 +8,21 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.0
+
+- Implement PKG-1: add GitHub Actions jobs for core-only Python 3.10–3.14,
+  `[plot,ui]` on Python 3.10 and 3.12, packaging verification, and lightweight
+  Ruff checks. Add verified project links and packaging metadata, and include
+  the audit script, workflow, and fixtures in the source distribution.
+- Add an offline metadata and artifact audit that builds a wheel from the
+  extracted sdist, optionally tests the sdist, and checks a dependency-free
+  wheel install in a clean virtual environment.
+- Retain the standard-library core, exchange schema `0.1.0`, and existing CLI,
+  TUI, and API behavior apart from the software version. Third-party notices
+  remain unchanged; whole-project licensing and PyPI publication require
+  explicit owner decisions. Workflow syntax and packaging checks do not
+  certify a PyPI release or native CP2K execution.
+
 ## 0.4.9
 
 - Observe GEO_OPT/CELL_OPT convergence criteria from CP2K 2026.x `OPT|` blocks

@@ -1,4 +1,4 @@
-# cp2kkit v0.4.9 architecture
+# cp2kkit v0.5.0 architecture
 
 ## Design principles
 
