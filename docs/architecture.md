@@ -1,8 +1,9 @@
-# cp2kkit v0.5.1 architecture
+# cp2kkit v0.5.2 architecture
 
 ## Design principles
 
-The initial analysis MVP baseline is preserved in [the roadmap](roadmap.md).
+The initial analysis MVP baseline is preserved in
+[the archived original MVP baseline](history/roadmap-0.2-0.4.md#original-mvp-planning-baseline).
 Later requirements add an [input-generation](input-generation.md) subset.
 The [numbering/allocation guide](menu-numbering-draft.md) records implemented
 menu layout v1 (introduced in 0.2.9, retained in 0.4.1) plus separately labeled provisional future features.
@@ -15,9 +16,8 @@ No submission system or deferred Bader/PDOS/NEB post-processing is introduced.
 3. **Evidence first:** absolute paths, SHA-256, byte sizes, lines, and original text.
 4. **Conservative assessment:** null is unknown; unknown/failed/truncated cannot pass.
 5. **No implicit selection/restart merging:** sort candidates by name, not time/size guesses.
-6. **Narrow replacement permission:** analysis/JSON/exports remain exclusive;
-   ordinary single-input generation alone may atomically replace regular .inp,
-   never sources/data/symlinks. Density bundles require all requested targets to be new.
+6. **Exclusive exports by default:** see [safety and reproducibility](#safety-and-reproducibility)
+   for the narrow exceptions for ordinary `.inp` generation and standalone PNG rendering.
 7. **Minimal dependencies:** standard-library core, isolated optional plotting/Rich presentation, no ASE requirement.
 
 ## Optimization criteria and explicit trajectory association (0.4.9)
@@ -435,12 +435,15 @@ commented input directives. Only generator/Multiwfn header comments remain.
 SCF and MOTION explicitly disable restart backups, not restart writing. No restart
 is opened by generation.
 
-Optimization-only menu 9 / --fixed-atoms delegates to constraints.py and the
-same inputgen writer. Selections stay compact until checked against the active
-loaded structure; repeated LIST lines keep emitted input bounded. Source/frame
-changes retain indices with a warning, never infer identity remapping. Explicit
-fractional XYZ constraints and inactive requests are distinguished in metadata.
-No source/POSCAR constraints are implicitly inherited.
+Menu 9 / `--fixed-atoms` applies to supported optimization tasks and is also
+used (and required) by the bounded 0.4.7 periodic surface partial-Hessian
+vibrational workflow; it delegates to `constraints.py` and the same `inputgen`
+writer, while remaining inactive and unemitted outside supported optimization
+and surface-vibration tasks. Selections stay compact until checked against the
+active loaded structure; repeated LIST lines keep emitted input bounded.
+Source/frame changes retain indices with a warning, never infer identity
+remapping. Explicit fractional XYZ constraints and inactive requests are
+distinguished in metadata. No source/POSCAR constraints are implicitly inherited.
 
 ## GFN-xTB dispatch (0.3.1)
 
@@ -514,7 +517,12 @@ See [cube guide](cube.md) and [MO/ESP contract](cube-mo-esp-contract.md) for for
 - Lines/energy/SCF record indices are 1-based; segments 0-based.
 - Plot manifests record PNG/CSV hashes, axes, parsed data, and quality.
 - Multi-file rollback is supported; power-loss transaction atomicity is not promised.
-  Existing targets must never be overwritten.
+  Exclusive publication (analysis exports, JSON sidecars, CDD bundles, and
+  derived CUBEs/PNGs) must never overwrite existing targets; the only narrow
+  exceptions are atomic replacement of an existing regular `.inp` target in
+  ordinary single-input generation (never sources, data files, or symlinks) and
+  explicit `--overwrite` for regular PNG targets in standalone
+  `cp2kkit view --render-png`.
 - Schema changes update docs/tests; do not add large scientific binaries/results.
 
 ## Validation strategy

@@ -308,11 +308,15 @@ Consistent with `structure.BOHR_TO_ANGSTROM = 0.529177210903`:
   spatial only; it does not certify viewer atom alignment.
 - **Version compatibility:** `cp2kkit` stays pure Python. `cp2kkit-viewer>=0.1.0`
   is the optional dependency floor, not a promise that every version at that
-  floor supports headless or mapped CUBE rendering. Bridge regressions cover
-  the `0.2.1` baseline argument set and `0.2.2` styling/color-scale arguments
-  with mocks; actual headless smoke coverage is for `0.2.2`, not `0.2.1`.
-  The `0.2.2` flags `--iso-palette`, `--color-range`, `--color-symmetric`,
-  and `--colorbar-label` are forwarded only when explicitly requested.
+  floor supports headless or mapped CUBE rendering. Bridge unit regressions mock
+  both the `0.2.1` baseline argument set and `0.2.2` styling/color-scale
+  arguments; bounded synthetic headless smoke checks (`DISPLAY=` unset) were
+  recorded for `0.2.1` (base MO `--iso-sign pos` and mixed-unit angstrom/bohr
+  ESP overlay without `0.2.2`-only flags) and `0.2.2` (expanded options and
+  render-provenance matrix), without certifying interactive X11 rendering or
+  older versions down to `>=0.1.0`. The `0.2.2` flags `--iso-palette`,
+  `--color-range`, `--color-symmetric`, and `--colorbar-label` are forwarded
+  only when explicitly requested.
 - **Overwrite protection & provenance:** `render_cube_png` and CLI preflight
   (`_preflight_cube_outputs`) reject existing paths and dangling symlinks (exit
   5 `OutputExists`) before invoking the viewer, forbid `--overwrite` during

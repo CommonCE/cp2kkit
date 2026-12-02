@@ -8,7 +8,7 @@ for read-only frequency observations. Generation reuses schema **0.1.0** and the
 [shared consumer rules](contracts.md). The authoritative supported/rejected
 scientific combinations, presets and numerical limits are in the
 [input-generation task policy](input-generation.md#molecular-vibrational-inputs-043);
-[manifest fields](schema.md#generated-vibrational-inputs-software-043) and
+[manifest fields](schema.md#generated-vibrational-inputs-software-043-extended-in-047) and
 [closeout boundaries](closeout-0.4.3.md) are linked rather than duplicated here.
 
 ## Public calls

@@ -25,8 +25,8 @@ frequency-analysis platform, package publication or scientific certification.
   Geometry is explicitly supplied; filenames and frames never prove convergence.
 
 The [task contract](input-generation.md#molecular-vibrational-inputs-043),
-[schema](schema.md#generated-vibrational-inputs-software-043),
-[architecture](architecture.md#vibrational-input-task-043) and
+[schema](schema.md#generated-vibrational-inputs-software-043-extended-in-047),
+[architecture](architecture.md#vibrational-input-task-043-extended-in-046047) and
 [third-party provenance](../third_party/multiwfn/PROVENANCE.md#molecular-vibrational-inputs-043)
 define this subset and its reference/authorization boundaries.
 

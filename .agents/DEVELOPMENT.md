@@ -21,8 +21,9 @@ Read the materials relevant to the task:
   and [provenance](../third_party/multiwfn/PROVENANCE.md) for third-party references.
 - Git status, relevant source, tests, and fixture provenance; identify existing user changes.
 
-The original analysis MVP baseline and later input-generation requirements are
-preserved in `docs/roadmap.md`. The current generator is an incomplete GPW/GAPW subset.
+The [archived original MVP baseline](../docs/history/roadmap-0.2-0.4.md#original-mvp-planning-baseline)
+and active [input-generation requirements](../docs/roadmap.md#input-generation-incomplete-by-design)
+are preserved separately. The current generator is an incomplete GPW/GAPW subset.
 Full coverage of Multiwfn's CP2K input generator is a long-term goal, not a completed
 port or evidence of validation with the actual software.
 
@@ -185,10 +186,12 @@ port or evidence of validation with the actual software.
   Local state option 4 updates six integers (whole/A/B charge/multiplicity) together;
   invalid input must not partially update them. Automatic output uses -CDD.inp
   while enabled, follows source changes, and never replaces an explicit path.
-- 0.2.8 fixed atoms: optimization menu 9 / --fixed-atoms uses explicit 1-based
-  indices/ranges, default off; no source inheritance or identity remapping.
-  Bounds precede active expansion; fractional XYZ is not Cartesian pinning
-  during CELL_OPT. Hidden requests are retained but never emitted outside optimization.
+- Fixed atoms: menu 9 / `--fixed-atoms` uses explicit 1-based indices/ranges,
+  default off; no source inheritance or identity remapping. Bounds precede
+  active expansion; fractional XYZ is not Cartesian pinning during CELL_OPT.
+  Hidden requests are retained but not emitted outside supported optimization
+  tasks or the [periodic surface partial-Hessian vibration workflow](../docs/vibration-contract.md)
+  added in 0.4.7.
 - Retained 0.2.8 policy: only classic non-SR TZVP/TZV2P/TZV2PX emit NGRIDS 5;
   otherwise omit it (metadata null). OT always explicitly emits PP STRICT / AE
   IRAC, including legacy auto/native names; manual overrides win. SCF and MOTION

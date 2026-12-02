@@ -8,6 +8,18 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.2
+
+- Complete DOC-1: organize `README.md` by workflow and focus `docs/roadmap.md`
+  and `docs/development-handoff.md` on current capabilities and next steps.
+- Archive closed milestones and their evidence in `docs/history/`: `README.md`,
+  `roadmap-0.2-0.4.md`, and `handoffs-0.4-0.5.0.md`. Preserve local links,
+  provenance and historical validation boundaries; leave existing closeout,
+  contract, validation and third-party notices and terms in place.
+- Synchronize the software version. Runtime behavior, API, CLI, TUI, exit codes
+  and exchange schema `0.1.0` are unchanged. This documentation release is not
+  PyPI publication or CP2K certification.
+
 ## 0.5.1
 
 - Extend `src/cp2kkit/cube.py` to recognize CP2K `-Quickstep-` `HARTREE
