@@ -951,3 +951,118 @@ Additive report type; schema stays 0.1.0. Existing report contracts are unchange
 CSV and `<output>.json` are published exclusively using shared staged output;
 source parsing must finish successfully, and ordinary failures remove only this
 operation's owned output inodes. See [profile conventions](cube.md#5-native-grid-plane-profiles-040).
+
+## CUBE check scalar recognition update (software 0.5.1)
+
+Schema remains **0.1.0**. Additive scalar types (`orbital-amplitude`,
+`orbital-density`, `hartree-potential`, `physical-esp`, `electron-potential`)
+and units (`bohr^(-3/2)`, `bohr^(-3)`, `hartree/e`, `eV/e`, `kcal/(mol*e)`,
+`hartree`, `eV`, `kcal/mol`) supplement existing density types without changing
+`cube-diff` or `cube-planar` density-only rules.
+
+- `orbital_header`: nullable dict (`mo_index`, `spin_channel`,
+  `frontier_kind`, `raw_frontier_label`, `raw_operator`, `raw_offset`,
+  `cp2k_offset_quirk`) for recognized CP2K `WAVEFUNCTION` titles, else `null`.
+- `potential_convention`: nullable dict (`convention`,
+  `physical_esp_sign_factor`, `sign_conversion_applied`) for recognized CP2K
+  `HARTREE POTENTIAL` or `cp2kkit cube-esp` headers, else `null`.
+  `sign_conversion_applied` is `true` if the file's production step flipped
+  the sign, `false` if it did not (including native CP2K), and `null` for
+  older derived ESP headers that omit the field. It is not the sign factor
+  for converting the stored values to physical ESP.
+- `orbital-density` with `bohr^(-3)` and known length unit reports
+  `statistics.integral.quantity="orbital_probability"` (`unit="dimensionless"`);
+  all amplitude and potential CUBEs retain `raw_numerical_integral`.
+
+## MO CUBE analysis JSON (software 0.5.1)
+
+Additive `operation: "mo_cube_analysis"` under schema **0.1.0**; see
+[MO and ESP contract](cube-mo-esp-contract.md#3-molecular-orbital-cube-contract-cube-mo).
+
+- Single-input reports carry `input`, `orbital_header`, `amplitude_statistics`,
+  `normalization`, `localization`, `isosurface_analysis`, `warnings`,
+  `validation`, and optional `density_cube`, `planar_csv`, and `rendered_png`.
+- In `localization`, both participation-volume fields use compensated
+  accumulation of second and fourth powers relative to the running peak
+  amplitude; the scale cancels from the volume ratio. They are `null` when
+  the sampled norm is zero.
+- In `isosurface_analysis`, `primary_recommended_iso` and
+  `recommended_isosurfaces` are probability-enclosure estimates.
+  `default_display_iso` is the separate binary64 analysis-space threshold
+  for `both` in `bohr^(-3/2)`, or `null` if the field is constant, there is no
+  estimate, or the fallback is not strictly inside the sampled range for
+  either sign.
+  The boolean `default_display_iso_adjusted` is `true` when a non-null
+  recommendation differs from that threshold, including a change to `null`.
+  `default_display_iso_by_sign` adds `both` (equal to `default_display_iso`),
+  `pos`, and `neg`. The single-sign values retain the primary recommendation
+  if strictly inside the requested sign's magnitude range, use a strictly
+  interior midpoint otherwise, or are `null` when no threshold is available.
+  These binary64 values do not change the probability estimates or guarantee
+  a mesh: `f32` rounding and singleton axes can prevent viewer rendering.
+  When viewing or rendering with a single-sign default, the CLI adds a warning to that orbital's
+  `warnings` and stderr if the threshold is adjusted or omitted.
+- MO CLI and TUI PNG exports add `rendered_png.iso` (the magnitude passed in
+  `bohr^(-3/2)`, or `null` if no `--iso` was passed), `rendered_png.iso_sign`
+  (`both`, `pos`, or `neg`), and `rendered_png.iso_source` (`explicit`,
+  `primary_recommended_iso`, `default_display_iso`,
+  `sign_adjusted_default_display_iso`, or `none`). Explicit thresholds are
+  passed unchanged. The existing `path`, `sha256`, `size_bytes`,
+  `viewer_version`, and `command` fields are unchanged.
+- Multi-input reports carry ordered `orbitals` (each a complete single-orbital
+  report) and deterministically sorted `summary` rows (`spin_channel`,
+  `mo_index`, `path`, `input_index`), with both `primary_recommended_iso` and
+  `default_display_iso` per row.
+
+## ESP CUBE analysis JSON (software 0.5.1)
+
+Additive `operation: "esp_cube_analysis"` under schema **0.1.0**; see
+[MO and ESP contract](cube-mo-esp-contract.md#4-electrostatic-potential-esp-cube-contract-cube-esp).
+
+- Records `input`, `potential_convention`, `output_convention`,
+  `applied_sign_factor`, `unit_conversion_factor`, `raw_statistics`,
+  `converted_statistics`, `warnings`, and `validation`.
+- Optional sections: `esp_cube`, `planar_csv` (`min_plane_mean`,
+  `max_plane_mean`), `density_input` + `grid_comparison` + `surface_analysis`
+  (Politzer-Murray descriptors `sigma_pos_sq`, `sigma_neg_sq`, `sigma_tot_sq`,
+  `overall_variance`, `nu`, `nu_sigma_tot_sq`, `pi_internal_charge_separation`,
+  `mpi_molecular_polarity_index`, discrete vertex extrema, and
+  `suggested_color_ranges`), and `rendered_png`.
+- Exact shared-face triangles at `density == iso` count once, both between
+  tetrahedra within a cell and across cell boundaries. The lower-index cell
+  owns the triangle if both neighboring cells emit it. Both barycentric
+  weights are computed directly from the distances to the isovalue, with
+  half-scaled differences for an overflowing span. Areas use cell-local
+  coordinates before adding the world origin for reported positions.
+  Two-pass streaming retains `O(N_y * N_z)` memory.
+- Positive and negative area and variance terms group whole triangles by
+  the sign of their mean potential, without splitting at zero. They can
+  omit small opposite-sign regions even if a vertex extremum has that sign.
+- `rendered_png.command` can include a temporary signed-count color CUBE
+  used for viewer unit compatibility. That path is removed after launch
+  completes; staging leaves sources and scalar payload unchanged. Viewer
+  overlay colors use trilinear sampling, not the report's piecewise-linear
+  Marching-Tetrahedra interpolation or quantitative color ranges.
+
+### MO/ESP viewer provenance and publication
+
+The MO and ESP CLI/TUI bridges check the analyzed primary and mapped color
+CUBE SHA-256 digests before launching, using the converted ESP artifact
+hash when that file is selected. If staged, the color digest is checked
+against the source stream used to build the staged copy. PNG export checks
+the original rendered input paths again after the viewer returns, deletes
+the PNG on a failed check, and emits no PNG metadata for that render. This
+is change detection, not OS snapshot isolation. Interactive launches check
+only before opening. `launch_viewer` accepts `--render-png=PATH`, rejects an
+empty target in that form, and forwards the split form to the companion.
+
+The CLI checks paths and required `DISPLAY` first, publishes analysis
+artifacts and their snapshot sidecars next, then renders PNGs and emits
+final CLI JSON. Sidecars omit later viewer-selection warnings and PNG
+metadata. A failed render can leave earlier analysis artifacts and verified
+batch PNGs without final JSON. A late `--view` error can leave all earlier
+outputs intact. Viewer 0.2.2 rejects `NATOMS=0`, cannot mesh singleton-axis
+CUBEs, and requires atom alignment for mapped ESP in addition to spatial
+alignment. The optional `>=0.1.0` dependency floor is not the headless
+feature baseline. See the [viewer contract](cube-mo-esp-contract.md#5-companion-viewer-bridge-and-headless-png-contract)
+for the `0.2.1`/`0.2.2` feature and test coverage.

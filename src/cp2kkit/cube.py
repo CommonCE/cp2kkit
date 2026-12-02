@@ -9,7 +9,7 @@ import itertools
 import math
 import os
 import re
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,9 +20,26 @@ from .models import SCHEMA_VERSION
 from .structure import BOHR_TO_ANGSTROM
 
 DIALECTS = ("auto", "cp2k", "gaussian", "signed")
-SCALAR_TYPES = ("auto", "unknown", "electron-density", "spin-density",
-                "electron-density-difference", "spin-density-difference")
-SCALAR_UNITS = ("auto", "unknown", "e/bohr^3", "e/angstrom^3")
+# CODATA 2018, consistent with structure.BOHR_TO_ANGSTROM.
+HARTREE_TO_EV = 27.211386245988
+HARTREE_TO_KCAL_MOL = 627.5094740631
+DENSITY_TYPES = ("electron-density", "spin-density", "electron-density-difference", "spin-density-difference")
+DENSITY_UNITS = ("e/bohr^3", "e/angstrom^3")
+POTENTIAL_UNITS = {"physical-esp": ("hartree/e", "eV/e", "kcal/(mol*e)"),
+                   "electron-potential": ("hartree", "eV", "kcal/mol")}
+SCALAR_TYPES = ("auto", "unknown", *DENSITY_TYPES, "orbital-amplitude", "orbital-density",
+                "hartree-potential", *POTENTIAL_UNITS)
+SCALAR_UNITS = ("auto", "unknown", *DENSITY_UNITS, "bohr^(-3/2)", "bohr^(-3)",
+                *POTENTIAL_UNITS["physical-esp"], *POTENTIAL_UNITS["electron-potential"])
+CP2K_ORBITAL = re.compile(
+    r"\s*WAVEFUNCTION\s+(\d+)\s+spin\s+(\d+)(?:\s+i\.e\.\s+(HOMO|LUMO)\s*([+-])\s*([+-]?\d+))?\s*")
+DERIVED_METADATA = re.compile(
+    r"cp2kkit scalar_type=(\S+) scalar_unit=(\S+) length_unit=(\S+)"
+    r"(?: sign_conversion_applied=(true|false))?; OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z")
+DERIVED_PRODUCTS = {"cube-diff": dict.fromkeys(DENSITY_TYPES, DENSITY_UNITS),
+                    "cube-mo": {"orbital-density": ("bohr^(-3)",)}, "cube-esp": POTENTIAL_UNITS}
+POTENTIAL_REFERENCE_WARNING = (
+    "Periodic potential zero is reference-dependent; no vacuum alignment or work function is established.")
 MAX_LINE_BYTES = 1024 * 1024
 # CP2K v2026.2 realspace_grid_cube.F uses (6E13.5E3), without delimiters.
 CP2K_VALUE_FIELD = re.compile(r"[ +\-]\d\.\d{5}[EeDd][+\-]\d{3}")
@@ -65,6 +82,15 @@ def finite(value, label):
     if not math.isfinite(value):
         raise ParseError(f"Non-finite derived {label} (numeric overflow)")
     return value
+
+
+def finite_parameter(value, label):
+    try:
+        if math.isfinite(value):
+            return float(value)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise KitError(f"{label} must be a finite number")
 
 
 class Sum:
@@ -218,12 +244,20 @@ class CubeReader:
         cp2k_marker = self.comments[0].strip() == "-Quickstep-"
         self.dialect = "cp2k" if o.dialect == "auto" and cp2k_marker else o.dialect
         derived = None
-        if self.comments[0].startswith("cp2kkit cube-diff "):
-            match = re.fullmatch(r"cp2kkit scalar_type=(\S+) scalar_unit=(\S+) length_unit=(\S+); OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z", self.comments[1])
+        sign_conversion_applied = None
+        producer = next((key for key in DERIVED_PRODUCTS if self.comments[0].startswith(f"cp2kkit {key} ")), None)
+        if producer:
+            match = DERIVED_METADATA.fullmatch(self.comments[1])
             if match:
-                derived = match.groups()
-                if derived[0] not in SCALAR_TYPES[2:] or derived[1] not in SCALAR_UNITS[2:] or derived[2] not in {"bohr", "angstrom"}:
+                kind, units, spatial, sign_field = match.groups()
+                if (units not in DERIVED_PRODUCTS[producer].get(kind, ()) or spatial not in {"bohr", "angstrom"}
+                        or (sign_field is not None and producer != "cube-esp")):
                     raise ParseError("Invalid cp2kkit CUBE metadata")
+                derived = kind, units, spatial
+                if sign_field is not None:
+                    sign_conversion_applied = sign_field == "true"
+            elif producer != "cube-diff" or re.search(r"\bsign_conversion_applied\s*=", self.comments[1]):
+                raise ParseError("Invalid cp2kkit CUBE metadata")
         if self.dialect in {"cp2k", "gaussian"}:
             if any(n < 0 for n in self.signed_counts):
                 raise ParseError("CP2K/Gaussian profile requires positive grid counts; use explicit signed/length interpretation for other producers")
@@ -238,6 +272,8 @@ class CubeReader:
         else:
             length, length_basis = None, "Negative-count convention ambiguous without producer/explicit interpretation"
             self.warnings.append("Negative counts: specify --dialect signed or --length-unit; no unit guessed from coordinates.")
+        if derived and producer != "cube-diff" and length != derived[2]:
+            raise KitError("Selected dialect conflicts with cp2kkit output length unit")
         if o.length_unit is not None:
             if self.dialect in {"cp2k", "gaussian", "signed"} and length != o.length_unit:
                 raise KitError("Explicit length unit conflicts with selected producer/convention")
@@ -245,12 +281,41 @@ class CubeReader:
                 raise KitError("Explicit length unit conflicts with cp2kkit output metadata")
             length, length_basis = o.length_unit, "Explicit user length-unit assertion"
         scalar, unit, scalar_basis = "unknown", "unknown", "CUBE header does not generally define scalar meaning/units"
-        if self.dialect == "cp2k" and self.comments[1].strip() in CP2K_TITLES:
-            scalar, unit = CP2K_TITLES[self.comments[1].strip()], "e/bohr^3"
+        self.orbital_header = self.potential_convention = None
+        title = self.comments[1].strip()
+        orbital = CP2K_ORBITAL.fullmatch(title) if cp2k_marker else None
+        if self.dialect == "cp2k" and title in CP2K_TITLES:
+            scalar, unit = CP2K_TITLES[title], "e/bohr^3"
             scalar_basis = "CP2K v2024.1/v2026.1/v2026.2 density title + writer atomic-unit convention"
             self.warnings.append("CP2K electronic density is not ionic/core charge density; core inclusion depends on GPW/GAPW and input, not atom fields.")
+        elif cp2k_marker and title == "HARTREE POTENTIAL":
+            scalar, unit, scalar_basis = "hartree-potential", "hartree/e", "CP2K Hartree potential title + writer atomic-unit convention"
+            self.potential_convention = {"convention": "cp2k-v-hartree", "physical_esp_sign_factor": -1,
+                                         "sign_conversion_applied": False}
+            self.warnings.extend([
+                "Native CP2K Hartree potential has the opposite sign to physical ESP.",
+                "GTH smooth ionic-core contributions differ from the all-electron nuclear ESP.",
+                POTENTIAL_REFERENCE_WARNING])
+        elif orbital:
+            mo, spin, label, operator, offset = orbital.groups()
+            mo = integer(mo, "MO index")
+            offset = integer(offset, "frontier offset") if offset is not None else None
+            # CP2K 2026.2 can print HOMO - -1 or a diagonalization LUMO
+            # offset implausible for the absolute MO index. Preserve raw fields.
+            quirk = offset is not None and (offset < 0 or (label == "LUMO" and offset >= mo))
+            self.orbital_header = {"mo_index": mo, "spin_channel": integer(spin, "spin channel"),
+                                   "frontier_kind": {"HOMO": "occupied", "LUMO": "unoccupied"}.get(label),
+                                   "raw_frontier_label": label, "raw_operator": operator,
+                                   "raw_offset": offset, "cp2k_offset_quirk": quirk}
+            scalar, unit, scalar_basis = "orbital-amplitude", "bohr^(-3/2)", "CP2K wavefunction title + writer atomic-unit convention"
+            self.warnings.append("MO values are signed amplitudes, not electron density; orbital phase is arbitrary.")
         elif derived:
             scalar, unit, scalar_basis = derived[0], derived[1], "cp2kkit output metadata"
+            if scalar in POTENTIAL_UNITS:
+                physical = scalar == "physical-esp"
+                self.potential_convention = {"convention": scalar, "physical_esp_sign_factor": 1 if physical else -1,
+                                             "sign_conversion_applied": sign_conversion_applied}
+                self.warnings.append(POTENTIAL_REFERENCE_WARNING)
         inferred = {"length_unit": length, "scalar_type": scalar, "scalar_unit": unit}
         if o.scalar_type != "auto":
             if scalar != "unknown" and o.scalar_type != scalar:
@@ -318,7 +383,7 @@ class CubeReader:
         return 1.0 if self.length_unit == "bohr" else 1.0/BOHR_TO_ANGSTROM
 
     def density_factor(self):
-        if self.scalar_unit not in SCALAR_UNITS[2:]:
+        if self.scalar_unit not in DENSITY_UNITS:
             raise KitError("Unknown density unit; provide --scalar-unit")
         return 1.0 if self.scalar_unit == "e/bohr^3" else BOHR_TO_ANGSTROM**3
 
@@ -329,16 +394,20 @@ class CubeReader:
                 "length_unit": "bohr"}
 
     def integral(self, total):
-        known = self.scalar_type != "unknown" and self.scalar_unit != "unknown" and self.length_unit is not None
-        if known:
-            factor = self.density_factor()*self.length_factor()**3
-            value = finite(total*self.voxel_volume*factor, "density integral")
-            quantity = "spin_excess_electrons" if self.scalar_type.startswith("spin-") else "electron_number"
-            return {"value": value, "unit": "electron", "quantity": quantity,
-                    "convention": "sum of sampled values times abs(det(step vectors)); no endpoint weighting"}
+        convention = "sum of sampled values times abs(det(step vectors)); no endpoint weighting"
+        if self.length_unit is not None:
+            if self.scalar_type in DENSITY_TYPES and self.scalar_unit in DENSITY_UNITS:
+                factor = self.density_factor()*self.length_factor()**3
+                value = finite(total*self.voxel_volume*factor, "density integral")
+                quantity = "spin_excess_electrons" if self.scalar_type.startswith("spin-") else "electron_number"
+                return {"value": value, "unit": "electron", "quantity": quantity, "convention": convention}
+            if self.scalar_type == "orbital-density" and self.scalar_unit == "bohr^(-3)":
+                value = finite(total*self.voxel_volume*self.length_factor()**3, "orbital probability")
+                return {"value": value, "unit": "dimensionless", "quantity": "orbital_probability",
+                        "convention": convention + "; volume reconciled to bohr^3"}
         return {"value": finite(total*self.voxel_volume, "raw integral"),
                 "unit": f"raw_scalar*{self.length_unit or 'unknown_length'}^3", "quantity": "raw_numerical_integral",
-                "convention": "sum of sampled values times abs(det(step vectors)); no endpoint weighting"}
+                "convention": convention}
 
     def report(self, stats):
         if not self.finished:
@@ -350,6 +419,7 @@ class CubeReader:
                 "quadrature_span_vectors": self.quadrature_span, "length_unit": self.length_unit,
                 "voxel_volume": {"value": self.voxel_volume, "unit": f"{self.length_unit or 'unknown_length'}^3"},
                 "scalar_type": self.scalar_type, "scalar_unit": self.scalar_unit,
+                "orbital_header": self.orbital_header, "potential_convention": self.potential_convention,
                 "expected_value_count": self.expected_count, "traversal": "X outer, Y middle, Z inner",
                 "interpretation": self.interpretation, "statistics": stats.report(self), "warnings": self.warnings,
                 "validation": {"format_valid": True, "calculation_settings_verified": False,
@@ -372,7 +442,18 @@ def compare_grids(reference, fragment, atol=1e-6, rtol=0.0):
         raise KitError("cube-diff requires matching, known electron-density or spin-density scalar types")
     reference.density_factor()
     fragment.density_factor()
-    a, b = reference.canonical_grid(), fragment.canonical_grid()
+    return compare_cube_grids(reference, fragment, atol, rtol)
+
+
+def compare_cube_grids(reference, other, atol=1e-6, rtol=0.0):
+    """Compare spatial sampling only, in canonical bohr, not scalar semantics."""
+    atol = finite_parameter(atol, "grid_atol")
+    rtol = finite_parameter(rtol, "grid_rtol")
+    if atol < 0 or rtol < 0:
+        raise KitError("CUBE grid tolerances must be nonnegative")
+    if reference.shape != other.shape:
+        raise KitError("CUBE grid dimensions do not match")
+    a, b = reference.canonical_grid(), other.canonical_grid()
     deviations = {}
     for key in ("origin", "vectors"):
         left = a[key] if key == "origin" else list(itertools.chain.from_iterable(a[key]))
@@ -388,14 +469,89 @@ def compare_grids(reference, fragment, atol=1e-6, rtol=0.0):
     return deviations
 
 
-def _write_header(stream, reference, scalar_type):
-    stream.write(f"cp2kkit cube-diff {scalar_type}\n")
-    stream.write(f"cp2kkit scalar_type={scalar_type} scalar_unit={reference.scalar_unit} length_unit={reference.length_unit}; OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z\n")
+def _write_header(stream, reference, scalar_type, *, operation="cube-diff", scalar_unit=None,
+                  sign_conversion_applied=None):
+    stream.write(f"cp2kkit {operation} {scalar_type}\n")
+    unit = reference.scalar_unit if scalar_unit is None else scalar_unit
+    sign_field = ""
+    if operation == "cube-esp" and sign_conversion_applied is not None:
+        sign_field = " sign_conversion_applied=" + ("true" if sign_conversion_applied else "false")
+    stream.write(f"cp2kkit scalar_type={scalar_type} scalar_unit={unit} length_unit={reference.length_unit}"
+                 f"{sign_field}; OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z\n")
     stream.write(str(reference.atom_count) + " " + " ".join(format(v, ".17g") for v in reference.origin) + "\n")
     for n, vector in zip(reference.signed_counts, reference.vectors):
         stream.write(str(n) + " " + " ".join(format(v, ".17g") for v in vector) + "\n")
     for raw in reference.atom_lines:
         stream.write(raw + "\n")
+
+
+def angstrom_grid(cube):
+    factor = 1.0 if cube.length_unit == "angstrom" else cube.length_factor()*BOHR_TO_ANGSTROM
+    origin = tuple(finite(v*factor, "origin conversion") for v in cube.origin)
+    vectors = tuple(tuple(finite(v*factor, "step conversion") for v in row) for row in cube.vectors)
+    return origin, vectors
+
+
+def cross_product(a, b):
+    return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+
+
+def grid_position(origin, vectors, i, j, k):
+    a, b, c = vectors
+    return tuple(finite(o+i*x+j*y+k*z, "grid position") for o, x, y, z in zip(origin, a, b, c))
+
+
+def plane_geometry(cube, axis):
+    # Import here because the existing density profile imports CubeReader.
+    from .cube_profile import MAX_PLANES
+
+    selected = ("x", "y", "z").index(axis)
+    n = cube.shape[selected]
+    if n > MAX_PLANES:
+        raise KitError(f"Plane profile exceeds {MAX_PLANES} planes on selected axis")
+    origin, vectors = angstrom_grid(cube)
+    others = [i for i in range(3) if i != selected]
+    cross = cross_product(*(vectors[i] for i in others))
+    area = finite(math.hypot(*cross), "plane area")
+    if area == 0:
+        raise KitError("Degenerate averaging plane after unit conversion")
+    normal = [v/area for v in cross]
+    projection = finite(sum(a*b for a, b in zip(normal, vectors[selected])), "plane spacing")
+    if projection == 0:
+        raise KitError("Zero perpendicular plane spacing after unit conversion")
+    if projection < 0:
+        normal = [-v for v in normal]
+    offset = finite(sum(a*b for a, b in zip(origin, normal)), "origin projection")
+    points = math.prod(cube.shape[i] for i in others)
+    stride = math.prod(cube.shape[selected+1:])
+    return n, points, stride, {"axis": axis, "normal_cartesian": normal,
+                               "plane_spacing_angstrom": abs(projection), "origin_projection_angstrom": offset,
+                               "quadrature_plane_area_angstrom2": finite(area*points, "quadrature plane area")}
+
+
+@contextmanager
+def staged_cube_artifacts(**targets):
+    pairs = {key: (Path(path), Path(str(path)+".json")) for key, path in targets.items() if path is not None}
+    if not pairs:
+        yield {}
+        return
+    with staged_files([path for pair in pairs.values() for path in pair]) as streams:
+        yield {key: (*pair, streams[2*i], streams[2*i+1]) for i, (key, pair) in enumerate(pairs.items())}
+
+
+def artifact_metadata(artifact, **extra):
+    path, sidecar, stream, _ = artifact
+    stream.flush()
+    digest = hashlib.sha256()
+    with open(stream.name, "rb") as raw:
+        for chunk in iter(lambda: raw.read(1024*1024), b""):
+            digest.update(chunk)
+    return {"path": str(path.resolve()), "sidecar_path": str(sidecar.resolve()), "sha256": digest.hexdigest(),
+            "size_bytes": os.stat(stream.name).st_size, **extra}
+
+
+def write_scalar(stream, index, value, nz):
+    stream.write(format(value, ".17e") + ("\n" if (index+1) % nz == 0 or (index+1) % 6 == 0 else " "))
 
 
 def diff_cubes(paths, output, options=None, grid_atol=1e-6, grid_rtol=0.0, integral_atol=1e-3):
@@ -438,7 +594,7 @@ def diff_cubes(paths, output, options=None, grid_atol=1e-6, grid_rtol=0.0, integ
                 raise ParseError("Density subtraction overflow/non-finite arithmetic") from exc
             finite(delta, "density difference")
             result.add(delta)
-            stream.write(format(delta, ".17e") + ("\n" if (index+1) % reference.shape[2] == 0 or (index+1) % 6 == 0 else " "))
+            write_scalar(stream, index, delta, reference.shape[2])
         # Resume each iterator after its last value to detect extra tokens and finish hashes.
         for iterator in iterators:
             try:

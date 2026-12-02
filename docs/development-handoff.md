@@ -1,4 +1,4 @@
-# Development handoff: 0.5.0 and follow-up priorities
+# Development handoff: 0.5.1 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**. This is a reference label for this document.
 
@@ -22,7 +22,80 @@ the full generation/parsing/Shermo chain to periodic surface partial-Hessian
 adsorbate vibrations and external Shermo `imode=1`.
 A future internal engine remains a separate task.
 
-## Current handoff: 0.5.0
+## Current handoff: 0.5.1
+
+The working-tree software version is **0.5.1** with exchange schema **0.1.0**
+(preceded by **PKG-1** in `0.5.0`; **DOC-1** and **AGENT-1** remain planned
+for `0.5.2+`). This stage implements bounded streaming **MO and ESP CUBE
+post-processing** plus headless/interactive `cp2kkit-viewer` integration:
+
+- **Extended scalar CUBE recognition (`src/cp2kkit/cube.py`):** recognizes
+  CP2K `-Quickstep-` `HARTREE POTENTIAL` (`hartree-potential`, `hartree/e`),
+  CP2K `WAVEFUNCTION ...` (`orbital-amplitude`, `bohr^(-3/2)`, preserving raw
+  frontier labels/offsets and flagging CP2K 2026.2 `qs_scf_post_gpw.F`
+  title-offset quirks), and derived `cp2kkit cube-mo`/`cube-esp` headers
+  (`orbital-density` reports dimensionless `orbital_probability`), adds CODATA
+  2018 constants and reusable `compare_cube_grids`, and keeps `cube-diff`/
+  `cube-planar` density-only.
+- **Molecular orbital CUBE analysis (`src/cp2kkit/cube_mo.py`, `cp2kkit cube-mo`,
+  TUI 6/4):** O(1)-memory orbital $L^2$ normalization, lobe weights, arbitrary-phase
+  warning, shift-invariant `V_IPR`, raw-grid moments, exact `--iso` enclosure,
+  2600-bin log-histogram isovalue recommendations, optional exclusive
+  `|\psi|^2` CUBE (`--write-density-cube`) and planar CSV (`--planar-csv`),
+  and multi-orbital summary/batch `--render-dir`.
+- **ESP CUBE analysis (`src/cp2kkit/cube_esp.py`, `cp2kkit cube-esp`, TUI 6/5):**
+  explicit-convention ESP sign/unit conversion (`physical-esp` or
+  `electron-potential`), optional exclusive converted CUBE (`--write-esp-cube`)
+  and planar potential profile (`--planar-csv`), and streaming two-slab
+  Marching-Tetrahedra density-isosurface analysis (`--density-cube`) reporting
+  area-weighted Politzer–Murray descriptors (`sigma_pos_sq`, `sigma_neg_sq`,
+  `sigma_tot_sq = sigma_pos_sq + sigma_neg_sq`, `overall_variance`, `nu`,
+  `nu_sigma_tot_sq`, `pi_internal_charge_separation`,
+  `mpi_molecular_polarity_index`), discrete vertex extrema, and area-weighted
+  color-scale suggestions.
+- **Headless and interactive viewer bridge (`src/cp2kkit/viewer.py`,
+  `cp2kkit view`, `cp2kkit-viewer` 0.2.1 / 0.2.2):** bypasses X11 `DISPLAY`
+  checks for `--render-png`, preflights PNG collisions (`OutputExists`),
+  prevents double sign flips on converted ESP CUBEs, keeps compatibility with
+  `cp2kkit-viewer` `0.2.1`, and forwards `0.2.2` styling/color-scale flags
+  (`--iso-palette`, `--color-range`, `--color-symmetric`, `--colorbar-label`)
+  when explicitly requested.
+- **Contract and documentation:** [MO and ESP contract](cube-mo-esp-contract.md),
+  updated [cube guide](cube.md), [schema](schema.md), [contracts](contracts.md),
+  [architecture](architecture.md), [menu numbering](menu-numbering-draft.md),
+  and [roadmap](roadmap.md).
+- **Closeout checks actually run (Linux):**
+  - Python 3.12.16 full environment (with Matplotlib and Rich): **835** tests
+    passed, **0** skipped; `compileall` (temp `PYTHONPYCACHEPREFIX`),
+    `cp2kkit --version` (`cp2kkit 0.5.1`), and `git diff --check` passed.
+  - Python 3.14.10 core-only environment (no optional extras): **835** tests
+    run, **6** optional Matplotlib skips, exit `0`.
+  - Final working-tree offline sdist/wheel build and clean-venv smoke
+    (`scripts/check_packaging.py --run-sdist-tests --json` with Python
+    3.14.10): built `cp2kkit-0.5.1.tar.gz` (198 members) and
+    `cp2kkit-0.5.1-py3-none-any.whl` (56 members), passed extracted-sdist
+    `unittest`, and passed all 9 isolated clean-venv smoke checks (`pip`).
+  - Companion `cp2kkit-viewer` headless smoke (`DISPLAY=` unset, synthetic
+    CUBEs):
+    - `cp2kkit-viewer 0.2.1`: verified base MO (`--iso-sign pos`) and
+      mixed-unit angstrom/bohr ESP overlay `--render-png` without `0.2.2`-only
+      flags.
+    - `cp2kkit-viewer 0.2.2` (`cargo test --locked -q`: 78 unit + 28 headless
+      PNG tests): verified `--render-png=PATH` normalization, standard MO/ESP,
+      mixed-unit angstrom/bohr ESP color mapping without double flip, single-peak
+      and asymmetric sign-filtered (`--iso-sign pos|neg`) MO defaults, explicit
+      `--iso` preservation, binary64 strict-interior threshold checks, scaled
+      `V_IPR`, intra-cell + cross-cell exact-face ESP deduplication, direct
+      two-weight ESP interpolation, large-origin area invariance, and
+      pre/post-launch SHA-256 render provenance checks.
+  - **Not locally tested / unverified:** real CP2K calculations, interactive
+    X11 GUI rendering, Python `3.10`/`3.11`/`3.13` interpreters, Ruff/mypy
+    execution, and PyPI publication.
+- **Deferred (next stages):** **DOC-1** (documentation streamlining/archiving)
+  and **AGENT-1** (read-only local stdio MCP MVP) remain planned in the
+  [0.5.x release sequence](roadmap.md#planned-05x-release-sequence).
+
+## Historical handoff: 0.5.0
 
 The working-tree software version is **0.5.0** with exchange schema **0.1.0**.
 This stage completes **PKG-1** (Stage 1 of the

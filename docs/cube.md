@@ -1,4 +1,4 @@
-# Density cube output, validation, and differences
+# Density, orbital, and ESP CUBE validation and post-processing
 
 This stage implements input generation, scalar-cube validation, and subtraction on
 aligned grids, without running CP2K. No Bader, interpolation, registration, grid
@@ -6,11 +6,11 @@ reordering, DOS/bands, or job submission is provided. Software 0.4.0 adds
 native-grid plane averaging and cumulative integrals (section 5).
 Software 0.4.1 additionally generates opt-in potential and HOMO/LUMO print
 settings: see [controls and meaning](input-generation.md#potential-and-frontier-orbital-cubes-041).
-These new fields are not densities: V_HARTREE_CUBE has the opposite physical
-ESP sign; MO_CUBES contains signed orbital amplitudes. Existing analysis leaves
-their scalar meaning/units unknown; do not force electron-density assertions
-to use density subtraction or planar integration. No potential sign conversion
-or orbital post-processing is implemented.
+Software **0.5.1** extends `cube-check` to recognize CP2K `HARTREE POTENTIAL` and
+`WAVEFUNCTION ...` headers explicitly and adds dedicated `cube-mo` and `cube-esp`
+post-processing plus headless/interactive `cp2kkit-viewer` workflows: see the
+[MO and ESP post-processing contract](cube-mo-esp-contract.md). `cube-diff` and
+`cube-planar` continue to accept only electron-density and spin-density CUBEs.
 
 The checker recognizes CP2K's exact UKS total-density title
 `SUM OF ALPHA AND BETA DENSITY` as electron density only under recognized/asserted
@@ -171,13 +171,14 @@ successful-check JSON. Missing paths/usage exit 2; existing JSON targets exit 5.
 
 | Interpretation | Spatial unit | Scalar meaning/unit |
 |---|---|---|
-| auto, exact first line `-Quickstep-` | Positive counts: bohr; negative rejected | Checked ELECTRON/SPIN DENSITY titles and TOTAL prefixes only; e/bohr^3 |
-| cp2k (explicit producer assertion) | Positive counts: bohr | Same title rules; otherwise unknown |
+| auto, exact first line `-Quickstep-` | Positive counts: bohr; negative rejected | Checked ELECTRON/SPIN DENSITY titles (`e/bohr^3`), `HARTREE POTENTIAL` (`hartree-potential`, `hartree/e`), and `WAVEFUNCTION ...` (`orbital-amplitude`, `bohr^(-3/2)`); others `unknown` |
+| cp2k (explicit producer assertion) | Positive counts: bohr | Same density-title rules; `HARTREE POTENTIAL` / `WAVEFUNCTION ...` require the `-Quickstep-` marker; otherwise `unknown` |
 | gaussian | Positive counts: bohr | No scalar inference; manual assertion needed |
 | signed (explicit choice) | Positive: bohr; negative: angstrom | Count sign does not establish density units |
 | auto, generic positive counts | Standard bohr convention | Unknown unless asserted |
 | auto, generic negative counts | null/undetermined | Raw integral; explicit spatial interpretation required for subtraction |
-| cp2kkit difference output | Explicit tool-written metadata | Recorded electron/spin difference type and units |
+| cp2kkit `cube-diff` output | Explicit tool-written metadata | Recorded electron/spin difference type and units |
+| cp2kkit `cube-mo` / `cube-esp` output | Explicit tool-written metadata | Recorded `orbital-density` (`bohr^(-3)`), `physical-esp`, or `electron-potential` and explicit unit |
 
 `--length-unit` is a **unit assertion**, not coordinate conversion; conflicts with
 recognized producer/convention error. Scalar assertions likewise cannot override
@@ -308,6 +309,16 @@ No power-loss multi-file atomicity is promised.
 
 The [surface example](../examples/surface-density/README.md) prepares constructed
 adsorption models without running CP2K. See [actual trial boundaries](surface-density-validation.md).
+
+### Molecular orbital and ESP CUBE post-processing (0.5.1)
+
+Software **0.5.1** adds `cp2kkit cube-mo` (TUI **6/4**) for streaming orbital
+normalization, shift-invariant `V_IPR`, log-histogram isovalue recommendation,
+and $|\psi|^2$ density/planar exports, and `cp2kkit cube-esp` (TUI **6/5**) for
+explicit-convention ESP sign/unit conversion, planar potential profiles, and
+area-weighted Politzer-Murray density-isosurface descriptors, both integrated
+with interactive and headless `--render-png` `cp2kkit-viewer` output. See the
+authoritative [MO and ESP post-processing contract](cube-mo-esp-contract.md).
 
 ## 6. AB/A/B workflow (no automatic construction or execution)
 

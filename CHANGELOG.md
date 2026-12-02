@@ -8,6 +8,54 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.1
+
+- Extend `src/cp2kkit/cube.py` to recognize CP2K `-Quickstep-` `HARTREE
+  POTENTIAL` (`hartree-potential`, `hartree/e`), CP2K `WAVEFUNCTION ...`
+  (`orbital-amplitude`, `bohr^(-3/2)`, preserving raw frontier labels/offsets
+  and flagging CP2K 2026.2 `qs_scf_post_gpw.F` title-offset quirks), and
+  derived `cp2kkit cube-mo`/`cube-esp` headers (`orbital-density` integrates as
+  dimensionless `orbital_probability`; `potential_convention.sign_conversion_applied`
+  records `true`/`false`/`null` provenance), plus CODATA 2018 energy-unit
+  constants and reusable `compare_cube_grids`. Preserve density-only restrictions
+  in `cube-diff` and `cube-planar`.
+- Add `src/cp2kkit/cube_mo.py`, `cp2kkit cube-mo`, and TUI **6/4** for
+  streaming O(1)-memory orbital normalization, lobe weights, arbitrary-phase
+  warnings, running-peak-scaled `V_IPR`, raw-grid moments, exact `--iso`
+  enclosure, 2600-bin log-histogram isovalue recommendations, sign-aware
+  `default_display_iso` / `default_display_iso_by_sign` (`both`/`pos`/`neg`
+  binary64 interior thresholds preserving explicit `--iso`), optional exclusive
+  `|\psi|^2` CUBE (`--write-density-cube`) and planar profile (`--planar-csv`)
+  exports, multi-orbital batch summaries, and `rendered_png`
+  `iso`/`iso_sign`/`iso_source` metadata.
+- Add `src/cp2kkit/cube_esp.py`, `cp2kkit cube-esp`, and TUI **6/5** for
+  explicit-convention ESP sign/unit conversion (`physical-esp` or
+  `electron-potential` in `hartree/e`, `eV/e`, `kcal/(mol*e)`), optional
+  exclusive converted CUBE (`--write-esp-cube`) and planar potential profile
+  (`--planar-csv`), and streaming two-slab Marching-Tetrahedra
+  density-isosurface analysis (`--density-cube`) with intra-cell and cross-cell
+  exact-face deduplication, direct two-weight barycentric interpolation,
+  cell-local area computation invariant to large origin shifts, area-weighted
+  Politzer–Murray descriptors (`sigma_pos_sq`, `sigma_neg_sq`, `sigma_tot_sq`,
+  `overall_variance`, `nu`, `nu_sigma_tot_sq`, `pi_internal_charge_separation`,
+  `mpi_molecular_polarity_index`), discrete vertex extrema with unwrapped nearest
+  atoms, and area-weighted color-scale suggestions (while documenting the
+  triangle-mean sign grouping approximation and trilinear viewer overlay
+  distinction).
+- Upgrade `src/cp2kkit/viewer.py` and `cp2kkit view` for headless `--render-png`
+  without `DISPLAY` (`launch_viewer` normalizing `--render-png=PATH`), CLI
+  `--view` `DISPLAY` preflight before artifact publication, pre- and post-launch
+  SHA-256 verification on analyzed primary/color/exported CUBEs, temporary
+  signed-count color-CUBE unit staging, PNG collision preflight (`OutputExists`,
+  exit 5), anti-double-flip ESP color mapping (`rwb` default), verified headless
+  compatibility with `cp2kkit-viewer` `0.2.1` and `0.2.2`, and explicit
+  forwarding of `0.2.2` options (`--iso-palette`, `--color-range`,
+  `--color-symmetric`, `--colorbar-label`).
+- Keep the pure Python standard-library core, exchange schema `0.1.0`, exit
+  codes (`0/2/3/4/5/6/7`), and main-menu numbering (`1–7`) unchanged. Synthetic
+  tests and headless viewer smoke checks do not certify CP2K convergence,
+  work functions, or all-electron nuclear ESP.
+
 ## 0.5.0
 
 - Implement PKG-1: add GitHub Actions jobs for core-only Python 3.10–3.14,

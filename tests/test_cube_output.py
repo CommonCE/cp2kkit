@@ -156,13 +156,16 @@ class CubeOutputTests(unittest.TestCase):
         self.assertFalse(report['extra_cube_output']['orbitals']['enabled'])
 
     def test_analysis_does_not_mislabel_potential_or_orbital_as_density(self):
-        for title in ('HARTREE POTENTIAL', 'WAVEFUNCTION 4 spin 1 i.e. HOMO - 0'):
+        for title, scalar_type, scalar_unit in (
+            ('HARTREE POTENTIAL', 'hartree-potential', 'hartree/e'),
+            ('WAVEFUNCTION 4 spin 1 i.e. HOMO - 0', 'orbital-amplitude', 'bohr^(-3/2)'),
+        ):
             with self.subTest(title=title):
                 path = self.root/'non-density.cube'
                 path.write_text(synthetic_cube([1, -1, 2, -2], comments=('-Quickstep-', title)))
                 report = check_cube(path)
-                self.assertEqual(report['scalar_type'], 'unknown')
-                self.assertEqual(report['scalar_unit'], 'unknown')
+                self.assertEqual(report['scalar_type'], scalar_type)
+                self.assertEqual(report['scalar_unit'], scalar_unit)
                 self.assertEqual(report['statistics']['integral']['quantity'], 'raw_numerical_integral')
                 with self.assertRaises(KitError):
                     planar_profile(path)

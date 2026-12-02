@@ -104,9 +104,12 @@ class CubeAuditTests(unittest.TestCase):
         self.assertEqual(result['checks']['data_identity'],[True,True])
         self.assertIsNone(result['scientific_validation_passed'])
         for entry in result['cubes']:
-            if 'WFN_' in entry['filename'] or 'v_hartree' in entry['filename']:
-                self.assertEqual(entry['report']['scalar_type'],'unknown')
-                self.assertEqual(entry['report']['scalar_unit'],'unknown')
+            if 'WFN_' in entry['filename']:
+                self.assertEqual(entry['report']['scalar_type'],'orbital-amplitude')
+                self.assertEqual(entry['report']['scalar_unit'],'bohr^(-3/2)')
+            elif 'v_hartree' in entry['filename']:
+                self.assertEqual(entry['report']['scalar_type'],'hartree-potential')
+                self.assertEqual(entry['report']['scalar_unit'],'hartree/e')
         first=(self.output/'results.json').read_bytes()
         second=self.root/'another-audit'
         audit.audit(self.plan,second)
@@ -373,7 +376,7 @@ class NativeExcerptTests(unittest.TestCase):
         for text in ('Program received signal SIGSEGV', 'process exited on signal 9'):
             self.assertIsNotNone(audit.FATAL.search(text))
 
-    def test_real_cube_headers_preserve_auxiliary_fields_and_unknown_mos(self):
+    def test_real_cube_headers_preserve_auxiliary_fields_and_recognize_mos(self):
         headers=[]
         for source in [s for s in self.sources if s['kind']=='cube_header']:
             path=self.root/'header.cube'
@@ -384,8 +387,9 @@ class NativeExcerptTests(unittest.TestCase):
                 headers.append(report)
                 self.assertEqual(reader.shape,[200,200,200])
                 if 'WFN_' in source['source']['path']:
-                    self.assertEqual(reader.scalar_type,'unknown')
-                    self.assertEqual(reader.scalar_unit,'unknown')
+                    self.assertEqual(reader.scalar_type,'orbital-amplitude')
+                    self.assertEqual(reader.scalar_unit,'bohr^(-3/2)')
+                    self.assertEqual(reader.orbital_header['mo_index'], 4)
                 if '03-uks-ot/water-ELECTRON' in source['source']['path']:
                     self.assertEqual(reader.scalar_type,'electron-density')
                 with self.assertRaises(KitError):

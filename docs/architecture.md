@@ -1,4 +1,4 @@
-# cp2kkit v0.5.0 architecture
+# cp2kkit v0.5.1 architecture
 
 ## Design principles
 
@@ -72,18 +72,23 @@ neither. Inputs, process metadata and derived values remain separate; no code is
 bundled from Shermo and no scheduler/general execution service is introduced.
 See the [thermochemistry contract](shermo-thermochemistry.md).
 
-## Standalone X11 viewer integration (0.4.8)
+## Standalone X11 and headless viewer integration (0.4.8, extended in 0.5.1)
 
-`viewer.py` discovers and invokes the optional companion `cp2kkit-viewer` X11
+`viewer.py` discovers and invokes the optional companion `cp2kkit-viewer`
 binary (maintained in a separate standalone repository; discovered via
 `--viewer`, `CP2KKIT_VIEWER`, active Python environment `bin/`, or `PATH`) in
-the foreground via `cp2kkit view`, explicit CLI `--view` flags, and interactive
-TUI `v` actions. Temporary `viewer-scene` JSON
-and CP2K input drafts are staged inside disposable temporary directories and
-cleaned up automatically on close. Batch CLI operations remain non-interactive
-by default; missing viewer binaries raise `MissingDependency` (exit code 6).
-The viewer opens all inputs read-only and never parses CP2K `.out` files or runs
-calculations.
+the foreground via `cp2kkit view`, explicit CLI `--view`/`--render-png` flags,
+and interactive TUI `v`/`p` actions where supported. Headless `--render-png`
+invocations bypass X11 `DISPLAY` checks. MO/ESP PNG exports are exclusive;
+the direct `view` command forwards viewer options. The optional dependency
+floor (`cp2kkit-viewer>=0.1.0`) is separate from the `0.2.1` baseline argument
+set and `0.2.2` styling/color-scale options. See the [viewer contract](cube-mo-esp-contract.md#5-companion-viewer-bridge-and-headless-png-contract)
+for version and validation limits.
+Temporary `viewer-scene` JSON and CP2K input drafts are staged inside
+disposable temporary directories and cleaned up automatically on close. Batch
+CLI operations remain non-interactive by default; missing viewer binaries raise
+`MissingDependency` (exit code 6). The viewer opens all inputs read-only and
+never parses CP2K `.out` files or runs calculations.
 
 ## Producer and consumer responsibilities
 
@@ -153,9 +158,11 @@ cli.py
  |-- cube_output.py (2026.2 GPW Gamma potential/orbital print gates, metadata and child sections; no executor)
  |-- density_workflow.py -- inputgen.py / io.staged_files (whole/A/B bundle, shared generator, explicit mapping)
  |-- spin_settings.py (explicit Ueff/L parsing, collinear atom seeds, stable KIND splitting)
- |-- cube.py ------- models.py / io.py / structure.py (units; streaming checks/differences)
+ |-- cube.py ------- models.py / io.py / structure.py (units; streaming checks/differences/grid alignment)
+ |-- cube_mo.py ---- cube.py / io.py / models.py (streaming MO normalization, IPR, histogram iso, |\psi|^2/planar export)
+ |-- cube_esp.py --- cube.py / io.py / models.py / structure.py (ESP sign/unit conversion, planar profiles, 2-slab MT Politzer surface)
  |-- cube_profile.py -- cube.py / io.staged_files (native-grid plane means/integrals; no charge partition)
- `-- viewer.py ----- io.py / errors.py (optional foreground launcher for standalone cp2kkit-viewer X11 binary)
+ `-- viewer.py ----- io.py / errors.py / structure.py (foreground X11 and headless PNG launcher for cp2kkit-viewer)
 
 models.py: data model/schema version
 io.py: strict reads, hashes, stable JSON, exclusive outputs
@@ -481,6 +488,9 @@ a component failing the same scope/count checks prevents bundle publication.
 ```text
 CUBE -> CubeReader (header/streamed scalars/byte hash) -> statistics -> check JSON
 aligned density streams -> subtraction/statistics -> staged cube/JSON -> exclusive publication
+orbital amplitude CUBE -> cube_mo -> O(1) moments/scaled IPR/histogram -> staged |\psi|^2/CSV + sidecars
+potential [+ density] CUBEs -> cube_esp -> sign/unit/planar/2-slab MT -> staged ESP cube/CSV + sidecars
+MO/ESP CLI: output + DISPLAY preflight -> analysis/snapshot artifacts -> checked PNG render -> CLI JSON -> optional GUI
 ```
 
 CubeOptions states producer/spatial/scalar meaning; unknown is not electron count.
@@ -488,8 +498,14 @@ Bohr-normalized grids provide comparisons; scalar unit conversion does not move
 samples. No registration/interpolation. Different atom counts are valid; preserve
 AB atom fields. Step-vector determinant gives voxel volume.
 io.staged_files preflights, stages in the same directory, and publishes exclusive
-hard links. Rollback removes only outputs still owned by the operation.
-See [cube guide](cube.md) for formats/physics/validation.
+hard links. Rollback removes only outputs still owned by the operation. MO/ESP
+CUBE and CSV sidecars describe analysis, not later viewer results. The separate
+render phase checks analyzed CUBE hashes before launch and original rendered
+input hashes after a successful PNG render; final CLI JSON can include the
+verified PNG metadata. These phases are not a single transaction: render errors
+can leave analysis sidecars and earlier verified batch PNGs, and a late GUI
+error can leave final JSON as well. DISPLAY is preflighted only for `--view`.
+See [cube guide](cube.md) and [MO/ESP contract](cube-mo-esp-contract.md) for formats/physics/validation.
 
 ## Safety and reproducibility
 

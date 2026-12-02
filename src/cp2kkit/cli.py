@@ -9,6 +9,8 @@ from pathlib import Path
 
 from . import __version__
 from .cube import DIALECTS, SCALAR_TYPES, SCALAR_UNITS, CubeOptions, check_cube, diff_cubes
+from .cube_esp import INPUT_CONVENTIONS, analyze_esp_cube
+from .cube_mo import analyze_mo_cube, analyze_mo_cubes, resolve_display_iso
 from .cube_profile import write_planar_profile
 from .discovery import discover, resolve_output
 from .errors import KitError, OutputExists
@@ -27,9 +29,66 @@ from .constraints import parse_fixed_atoms
 from .functional_registry import parse_functional
 from .auxiliary_basis import DEFAULT_AUXILIARY_BASIS, parse_auxiliary_basis
 from .trajectory import DEFAULT_ENERGY_TOL_HARTREE, match_trajectory, select_matched_frame
-from .viewer import (COLORMAPS, CUBE_LENGTH_UNITS, DISPLAY_MODES, ISO_SIGNS,
-                     launch_viewer, view_checked_cube, view_matched_structure, view_structure,
-                     view_vibration_scene)
+from .viewer import (COLORMAPS, CUBE_LENGTH_UNITS, DISPLAY_MODES, ISO_PALETTES, ISO_SIGNS,
+                     ISO_STYLES, VIEW_AXES, esp_view_options, launch_viewer, render_esp_surface_png,
+                     render_mo_cube_png, require_x11_display, view_checked_cube, view_esp_surface, view_matched_structure,
+                     view_mo_cube, view_structure, view_vibration_scene)
+
+
+def _add_cube_options(parser, prefix='', *, default='auto'):
+    parser.add_argument(f'--{prefix}dialect', choices=DIALECTS, default=default,
+                        help='auto recognizes Quickstep; signed explicitly uses negative counts as angstrom')
+    parser.add_argument(f'--{prefix}length-unit', choices=CUBE_LENGTH_UNITS,
+                        help='Explicit spatial unit assertion, not a conversion request')
+    parser.add_argument(f'--{prefix}scalar-type', choices=SCALAR_TYPES, default=default,
+                        help='Meaning assertion for otherwise unknown fields')
+    parser.add_argument(f'--{prefix}scalar-unit', choices=SCALAR_UNITS, default=default,
+                        help='Unit assertion for otherwise unknown scalar values')
+
+
+# (Argument name, argparse options), shared by the three viewer-facing commands.
+_VIEW_OPTIONS = (
+    ('iso_style', dict(choices=ISO_STYLES, help='Initial isosurface style')),
+    ('iso_opacity', dict(type=float, help='Smooth isosurface opacity')),
+    ('cell', dict(help='Attach periodic cell and fixed atoms from a matching .inp/.restart/.extxyz')),
+    ('boundary', dict(help='Fractional display box X0:X1,Y0:Y1,Z0:Z1')),
+    ('view_axis', dict(choices=VIEW_AXES, help='Align the initial camera along this axis')),
+    ('rot', dict(help='Screen-axis rotation in degrees: RX,RY,RZ')),
+    ('zoom', dict(type=float, help='Multiply the fitted camera scale')),
+    ('mode', dict(choices=DISPLAY_MODES, help='Initial display style')),
+    ('width', dict(type=int, help='PNG width in pixels')),
+    ('height', dict(type=int, help='PNG height in pixels')),
+    ('supersample', dict(type=int, help='PNG supersampling factor (1, 2, or 4)')),
+    ('transparent', dict(action='store_true', help='Export PNG with an alpha channel')),
+    ('no_cell', dict(action='store_true', help='Hide the periodic cell wireframe')),
+    ('no_axes', dict(action='store_true', help='Hide the orientation axes')),
+)
+_COLOR_OPTIONS = (
+    ('colormap', dict(choices=COLORMAPS, help='Color-map palette for a mapped CUBE field')),
+    ('color_range', dict(help='Fixed mapped color range MIN:MAX; excludes --color-symmetric')),
+    ('color_symmetric', dict(action='store_true', help='Center the mapped color range at zero')),
+    ('colorbar_label', dict(help='Custom title for the mapped color scale')),
+    ('no_colorbar', dict(action='store_true', help='Hide the mapped color scale')),
+)
+_ISO_OPTIONS = (
+    ('iso_sign', dict(choices=ISO_SIGNS, help='Initial isosurface lobe sign mode')),
+    ('iso_palette', dict(choices=ISO_PALETTES, help='Palette for unmapped isosurface lobes')),
+)
+_NEGATIVE_VIEW_FLAGS = frozenset({'--boundary', '--rot', '--color-range'})
+
+
+def _viewer_flag(name):
+    return '--' + name.replace('_', '-')
+
+
+def _add_view_options(parser, options):
+    parser.add_argument('--viewer', help='Explicit cp2kkit-viewer executable path')
+    parser.add_argument('--render-png', help='Render to a PNG file without opening a window')
+    for name, kwargs in (*_VIEW_OPTIONS, *options):
+        parser.add_argument(_viewer_flag(name), **kwargs)
+    theme = parser.add_mutually_exclusive_group()
+    theme.add_argument('--light', action='store_true', help='Use light theme')
+    theme.add_argument('--dark', action='store_true', help='Use dark theme')
 
 
 def build_parser():
@@ -253,10 +312,7 @@ def build_parser():
         if name == 'cube-planar':
             cmd.add_argument('--axis', choices=('x', 'y', 'z'), default='z',
                              help='Native CUBE grid index normal to averaging planes (default z); not necessarily Cartesian')
-        cmd.add_argument("--dialect", choices=DIALECTS, default="auto", help="auto recognizes Quickstep; signed explicitly uses negative counts as angstrom")
-        cmd.add_argument("--length-unit", choices=["bohr", "angstrom"], help="Explicit spatial unit assertion, not a conversion request")
-        cmd.add_argument("--scalar-type", choices=SCALAR_TYPES, default="auto", help="Meaning assertion for otherwise unknown fields")
-        cmd.add_argument("--scalar-unit", choices=SCALAR_UNITS, default="auto", help="Density unit assertion; never inferred from atom charges or magnitudes")
+        _add_cube_options(cmd)
         if name == "cube-diff":
             cmd.add_argument("--input-length-units", nargs="+", choices=["bohr", "angstrom"], help="Per-file spatial assertions, in input order")
             cmd.add_argument("--input-scalar-units", nargs="+", choices=SCALAR_UNITS, help="Per-file scalar assertions, in input order")
@@ -270,30 +326,53 @@ def build_parser():
             cmd.add_argument("--color-cube", help="Optional second CUBE to color-map onto the isosurface (requires --view)")
             cmd.add_argument("--flip-color-sign", action="store_true", help="Negate --color-cube values, e.g. CP2K V_HARTREE_CUBE -> ESP (requires --view)")
             cmd.add_argument("--colormap", choices=COLORMAPS, help="Viewer color-map palette (requires --view)")
-    view_cmd = sub.add_parser("view", help="Open a structure, CUBE, Molden, or viewer-scene JSON in the cp2kkit X11 viewer")
+    mo = sub.add_parser('cube-mo', help='Analyze signed molecular orbital CUBEs')
+    mo.add_argument('paths', nargs='+')
+    mo.add_argument('--iso', type=float, help='Explicit positive orbital amplitude threshold (bohr^(-3/2)); '
+                                              'viewer default depends on --iso-sign')
+    mo.add_argument('--enclose-fraction', type=float, help='Target probability fraction for the recommended isovalue')
+    mo.add_argument('--norm-atol', type=float, default=0.02, help='Absolute tolerance for sampled normalization')
+    mo.add_argument('--write-density-cube', help='Write a new squared orbital amplitude CUBE and provenance JSON')
+    mo.add_argument('--render-dir', help='Render one new PNG per input stem in this directory')
+    esp = sub.add_parser('cube-esp', help='Analyze electrostatic potential and optional density isosurface')
+    esp.add_argument('path')
+    esp.add_argument('--potential-convention', choices=INPUT_CONVENTIONS, default='auto')
+    esp.add_argument('--output-convention', choices=('physical-esp', 'electron-potential'), default='physical-esp')
+    esp.add_argument('--esp-unit', help='Converted report and derived CUBE unit (au, eV, or kcal/mol)')
+    esp.add_argument('--density-cube', help='Electron-density CUBE on the same sampling grid')
+    _add_cube_options(esp, 'density-', default=None)
+    esp.add_argument('--density-iso', type=float, default=0.001, help='Density isovalue in e/bohr^3')
+    esp.add_argument('--grid-atol', type=float, default=1e-6, help='Absolute grid tolerance in bohr')
+    esp.add_argument('--grid-rtol', type=float, default=0.0, help='Dimensionless relative grid tolerance')
+    esp.add_argument('--write-esp-cube',
+                     help='Write a converted CUBE and provenance JSON; also use it as the viewer potential field')
+    for cmd, options in ((mo, _ISO_OPTIONS), (esp, _COLOR_OPTIONS)):
+        _add_cube_options(cmd)
+        cmd.add_argument('-o', '--output', help='Write the report to a new JSON file instead of stdout')
+        cmd.add_argument('--planar-csv', help='Write new planar profile CSV and provenance JSON')
+        cmd.add_argument('--axis', choices=('x', 'y', 'z'), default='z', help='Native grid index normal to averaging planes')
+        cmd.add_argument('--view', action='store_true', help='Open the analyzed CUBE in the X11 viewer')
+        _add_view_options(cmd, options)
+
+    view_cmd = sub.add_parser('view', help='Open a structure, CUBE, Molden, or viewer scene; optionally render headless')
     view_cmd.add_argument("path", nargs="?", help="Optional file (.inp/.restart/POSCAR/.gjf/.cif/.pdb/.xyz/.extxyz/.mol/.cube/.json); omitted opens synthetic demo")
-    view_cmd.add_argument("--viewer", help="Explicit cp2kkit-viewer executable path")
-    view_cmd.add_argument("--cell", help="Attach periodic cell and &FIXED_ATOMS from a matching .inp/.restart/.extxyz")
+    _add_view_options(view_cmd, (*_ISO_OPTIONS, *_COLOR_OPTIONS))
+    view_cmd.add_argument('--overwrite', action='store_true', help='Allow the viewer to replace a regular PNG output file')
+    view_cmd.add_argument('--frame', type=int, help='One-based trajectory frame')
+    view_cmd.add_argument('--mode-index', type=int, help='One-based vibration mode position')
+    view_cmd.add_argument('--phase', type=float, help='Starting vibration phase in degrees')
     view_cmd.add_argument("--cube", help="Attach a matching .cube volumetric field")
     view_cmd.add_argument("--cube-length-unit", choices=CUBE_LENGTH_UNITS, help="Explicit length unit of the primary CUBE")
     view_cmd.add_argument("--color-cube", help="Color-map a second .cube scalar field (e.g. v_hartree) onto the isosurface")
-    view_cmd.add_argument("--colormap", choices=COLORMAPS, help="Color-map palette for --color-cube")
     view_cmd.add_argument("--flip-color-sign", action="store_true", help="Explicitly negate --color-cube values (CP2K V_HARTREE_CUBE has opposite sign to ESP)")
     view_cmd.add_argument("--iso", type=float, help="Initial positive isosurface level")
-    view_cmd.add_argument("--iso-sign", choices=ISO_SIGNS, help="Initial isosurface lobe sign mode")
     view_cmd.add_argument("--no-iso", action="store_true", help="Hide the isosurface on startup")
     view_cmd.add_argument("--no-spins", action="store_true", help="Hide collinear magnetic-moment arrows")
-    view_cmd.add_argument("--boundary", help="Fractional display box X0:X1,Y0:Y1,Z0:Z1")
-    view_cmd.add_argument("--no-cell", action="store_true", help="Hide the periodic unit-cell wireframe box")
     view_cmd.add_argument("--bond-scale", type=float, help="Covalent-radius sum multiplier (0.2..2.5)")
     view_cmd.add_argument("--bond-pair", action="append", default=[], help="Explicit bond range EL1-EL2=MIN:MAX in angstrom (repeatable)")
     view_cmd.add_argument("--no-bond", action="append", default=[], help="Suppress bonds between EL1-EL2 (repeatable)")
     view_cmd.add_argument("--fixed", help="1-based inclusive fixed-atom indices/ranges (e.g. 1-180)")
     view_cmd.add_argument("--hide-fixed", action="store_true", help="Hide fixed atoms on startup")
-    view_cmd.add_argument("--mode", choices=DISPLAY_MODES, help="Initial display style")
-    view_theme = view_cmd.add_mutually_exclusive_group()
-    view_theme.add_argument("--light", action="store_true", help="Use light theme")
-    view_theme.add_argument("--dark", action="store_true", help="Use dark theme")
     view_arrows = view_cmd.add_mutually_exclusive_group()
     view_arrows.add_argument("--arrows", action="store_true", help="Show displacement arrows on startup")
     view_arrows.add_argument("--no-arrows", action="store_true", help="Hide displacement arrows on startup")
@@ -333,41 +412,147 @@ def emit(data, output):
 
 
 def _build_view_args(args):
+    if args.color_range is not None and args.color_symmetric:
+        raise KitError('--color-range and --color-symmetric are mutually exclusive')
     viewer_args = []
-    for flag, value in (
-        ('--cell', args.cell),
-        ('--cube', args.cube),
-        ('--cube-length-unit', args.cube_length_unit),
-        ('--color-cube', args.color_cube),
-        ('--colormap', args.colormap),
-        ('--iso', args.iso),
-        ('--iso-sign', args.iso_sign),
-        ('--boundary', args.boundary),
-        ('--bond-scale', args.bond_scale),
-        ('--fixed', args.fixed),
-        ('--mode', args.mode),
-    ):
-        if value is not None:
-            viewer_args.extend([flag, str(value)])
-    for spec in args.bond_pair:
-        viewer_args.extend(['--bond-pair', spec])
-    for spec in args.no_bond:
-        viewer_args.extend(['--no-bond', spec])
-    for flag, enabled in (
-        ('--flip-color-sign', args.flip_color_sign),
-        ('--no-iso', args.no_iso),
-        ('--no-spins', args.no_spins),
-        ('--no-cell', args.no_cell),
-        ('--hide-fixed', args.hide_fixed),
-        ('--light', args.light),
-        ('--dark', args.dark),
-        ('--arrows', args.arrows),
-        ('--no-arrows', args.no_arrows),
-        ('--smoke-test', args.smoke_test),
-    ):
-        if enabled:
+    names = [name for name, _ in (*_VIEW_OPTIONS, *_ISO_OPTIONS, *_COLOR_OPTIONS)]
+    names.extend(('cube', 'cube_length_unit', 'color_cube', 'iso', 'bond_scale', 'fixed',
+                  'render_png', 'overwrite', 'frame', 'mode_index', 'phase', 'flip_color_sign',
+                  'no_iso', 'no_spins', 'hide_fixed', 'light', 'dark', 'arrows', 'no_arrows', 'smoke_test'))
+    for name in names:
+        value = getattr(args, name)
+        flag = _viewer_flag(name)
+        if value is True:
             viewer_args.append(flag)
+        elif value is not None and value is not False:
+            if flag in _NEGATIVE_VIEW_FLAGS:
+                viewer_args.append(f'{flag}={value}')
+            else:
+                viewer_args.extend([flag, str(value)])
+    for flag, specs in (('--bond-pair', args.bond_pair), ('--no-bond', args.no_bond)):
+        for spec in specs:
+            viewer_args.extend([flag, spec])
     return viewer_args
+
+
+def _analysis_view_options(args, options, enabled, action_flags):
+    values = {name: getattr(args, name) for name, _ in (*_VIEW_OPTIONS, *options)}
+    values['theme'] = 'light' if args.light else 'dark' if args.dark else None
+    values['executable'] = args.viewer
+    if not enabled and any(value is not None and value is not False for value in values.values()):
+        raise KitError(f'--viewer and viewer options require {action_flags}')
+    if values.get('color_range') is not None and values.get('color_symmetric'):
+        raise KitError('--color-range and --color-symmetric are mutually exclusive')
+    return {name: value for name, value in values.items() if value is not None and value is not False}
+
+
+def _preflight_cube_outputs(output, artifacts, pngs):
+    """Check for PNG collisions and overlaps with analysis outputs before publication."""
+    targets = [output, *pngs]
+    for path in artifacts:
+        if path is not None:
+            path = Path(path)
+            targets.extend((path, Path(str(path) + '.json')))
+    occupied = set()
+    for target in targets:
+        if target is None:
+            continue
+        target = Path(target)
+        if os.path.lexists(target):
+            raise OutputExists(f'Refusing to overwrite: {target}')
+        identity = target.resolve()
+        if identity in occupied:
+            raise OutputExists(f'Refusing to reuse output target: {target}')
+        occupied.add(identity)
+    for target in sorted(occupied):
+        if occupied.intersection(target.parents):
+            raise OutputExists(f'Output target overlaps another output path: {target}')
+
+
+def _cube_mo_command(args):
+    single = len(args.paths) == 1
+    if not single and (args.write_density_cube is not None or args.planar_csv is not None
+                       or args.view or args.render_png is not None):
+        raise KitError('--write-density-cube, --planar-csv, --view and --render-png require a single input path')
+    if args.render_png is not None and args.render_dir is not None:
+        raise KitError('--render-png and --render-dir are mutually exclusive')
+    directory = Path(args.render_dir).expanduser() if args.render_dir is not None else None
+    pngs = ([directory / (Path(path).stem + '.png') for path in args.paths] if directory is not None
+            else [Path(args.render_png).expanduser()] if args.render_png is not None else [])
+    viewer = _analysis_view_options(args, _ISO_OPTIONS, args.view or bool(pngs), '--view, --render-png or --render-dir')
+    iso_sign = viewer.get('iso_sign') or 'both'
+    _preflight_cube_outputs(args.output, (args.write_density_cube, args.planar_csv), pngs)
+    if args.view:
+        require_x11_display()
+    options = CubeOptions(args.dialect, args.length_unit, args.scalar_type, args.scalar_unit)
+    analysis = dict(options=options, iso=args.iso, target_enclose_fraction=args.enclose_fraction,
+                    norm_atol=args.norm_atol)
+    if single:
+        report = analyze_mo_cube(args.paths[0], **analysis, planar_axis=args.axis,
+                                 write_density_cube=args.write_density_cube, planar_csv=args.planar_csv)
+        orbitals = [report]
+    else:
+        report = analyze_mo_cubes(args.paths, **analysis)
+        orbitals = report['orbitals']
+    display_isos = []
+    for orbital in orbitals:
+        if args.view or pngs:
+            iso, iso_source, extra_warning = resolve_display_iso(orbital, iso_sign=iso_sign, explicit_iso=args.iso)
+            display_isos.append((iso, iso_source))
+            if extra_warning is not None and extra_warning not in orbital['warnings']:
+                orbital['warnings'].append(extra_warning)
+        for warning in orbital['warnings']:
+            print(f'WARNING: {warning}', file=sys.stderr)
+
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
+    for path, orbital, png, (iso, iso_source) in zip(args.paths, orbitals, pngs, display_isos):
+        rendered = render_mo_cube_png(path, png, orbital['input']['length_unit'], iso=iso,
+                                      expected_sha256=orbital['input']['source']['sha256'], **viewer)
+        rendered.update(iso=iso, iso_sign=iso_sign, iso_source=iso_source)
+        orbital['rendered_png'] = rendered
+    emit(report, args.output)
+    if args.view:
+        view_mo_cube(args.paths[0], report['input']['length_unit'], iso=display_isos[0][0],
+                     expected_sha256=report['input']['source']['sha256'], **viewer)
+    return 0
+
+
+def _cube_esp_command(args):
+    density_assertions = (args.density_dialect, args.density_length_unit,
+                          args.density_scalar_type, args.density_scalar_unit)
+    if args.density_cube is None and any(value is not None for value in density_assertions):
+        raise KitError('Density interpretation options require --density-cube')
+    density_options = CubeOptions(args.density_dialect or 'auto', args.density_length_unit,
+                                  args.density_scalar_type or 'auto', args.density_scalar_unit or 'auto')
+    viewer = _analysis_view_options(args, _COLOR_OPTIONS, args.view or args.render_png is not None,
+                                    '--view or --render-png')
+    pngs = [Path(args.render_png).expanduser()] if args.render_png is not None else []
+    _preflight_cube_outputs(args.output, (args.write_esp_cube, args.planar_csv), pngs)
+    if args.view:
+        require_x11_display()
+    report = analyze_esp_cube(
+        args.path, options=CubeOptions(args.dialect, args.length_unit, args.scalar_type, args.scalar_unit),
+        potential_convention=args.potential_convention, output_convention=args.output_convention,
+        esp_unit=args.esp_unit, density_cube=args.density_cube, density_options=density_options,
+        density_iso=args.density_iso, grid_atol=args.grid_atol, grid_rtol=args.grid_rtol,
+        planar_axis=args.axis, planar_csv=args.planar_csv, write_esp_cube=args.write_esp_cube)
+    for warning in report['warnings']:
+        print(f'WARNING: {warning}', file=sys.stderr)
+    viewer.update(esp_view_options(report))
+    if (args.view or pngs) and args.write_esp_cube is None:
+        if args.density_cube is None and report['applied_sign_factor'] == -1:
+            print('WARNING: The viewer flips mapped colors only. Use --write-esp-cube for converted standalone lobes.',
+                  file=sys.stderr)
+        if report['unit_conversion_factor'] != 1:
+            print('WARNING: The viewer uses native potential units unless --write-esp-cube is supplied.', file=sys.stderr)
+    potential_length_unit = report['input']['length_unit']
+    if pngs:
+        report['rendered_png'] = render_esp_surface_png(args.path, pngs[0], potential_length_unit, **viewer)
+    emit(report, args.output)
+    if args.view:
+        view_esp_surface(args.path, potential_length_unit, **viewer)
+    return 0
 
 
 def _match_trajectory_command(args):
@@ -411,7 +596,15 @@ def execute(args):
     if args.command == 'match-trajectory':
         return _match_trajectory_command(args)
     if args.command == 'view':
+        if args.render_png is not None:
+            args.render_png = Path(args.render_png).expanduser()
+            if not args.overwrite and os.path.lexists(args.render_png):
+                raise OutputExists(f'Refusing to overwrite: {args.render_png}')
         return launch_viewer(args.path, viewer_args=_build_view_args(args), executable=args.viewer)
+    if args.command == 'cube-mo':
+        return _cube_mo_command(args)
+    if args.command == 'cube-esp':
+        return _cube_esp_command(args)
     if args.command in {'thermochemistry', 'shermo-read'}:
         from .thermochemistry import parse_element_masses, read_shermo, run_shermo
         if args.output and os.path.lexists(args.output):
@@ -573,9 +766,9 @@ def execute(args):
     return 0
 
 
-def _normalize_view_boundary(argv):
+def _normalize_negative_options(argv):
     command = next((i for i, arg in enumerate(argv) if arg != '--plain'), None)
-    if command is None or argv[command] != 'view':
+    if command is None or argv[command] not in {'view', 'cube-mo', 'cube-esp'}:
         return argv
     result = argv[:command + 1]
     tokens = iter(range(command + 1, len(argv)))
@@ -584,10 +777,10 @@ def _normalize_view_boundary(argv):
         if arg == '--':
             result.extend(argv[i:])
             break
-        if arg == '--boundary' and i + 1 < len(argv):
+        if arg in _NEGATIVE_VIEW_FLAGS and i + 1 < len(argv):
             value = argv[i + 1]
-            if value.startswith('-') and not value.startswith('--') and ':' in value:
-                arg = f'--boundary={value}'  # argparse otherwise treats it as an option.
+            if value.startswith('-') and not value.startswith('--') and (':' in value or ',' in value):
+                arg = f'{arg}={value}'  # argparse otherwise treats it as an option.
                 next(tokens)
         result.append(arg)
     return result
@@ -608,7 +801,7 @@ def main(argv=None):
         except OSError as exc:
             print(f"cp2kkit: filesystem error: {exc}", file=sys.stderr)
             return 2
-    args = parser.parse_args(_normalize_view_boundary(argv))
+    args = parser.parse_args(_normalize_negative_options(argv))
     if args.command == "generate-input":
         if args.path is None and args.output is None and sys.stdin.isatty() and sys.stdout.isatty():
             args.interactive = True

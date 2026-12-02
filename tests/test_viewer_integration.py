@@ -1,4 +1,5 @@
 """Tests for cp2kkit-viewer discovery, CLI/TUI integration, and temp-file cleanup."""
+import hashlib
 import io
 import json
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cp2kkit.cli import main
-from cp2kkit.errors import KitError, MissingDependency
+from cp2kkit.errors import KitError, MissingDependency, OutputExists, ParseError
 from cp2kkit.input_editor import run_editor
 from cp2kkit.inputgen import InputSettings
 from cp2kkit.main_tui import run_main_menu
@@ -19,8 +20,11 @@ from cp2kkit.viewer import (
     VIEWER_ENV_VAR,
     find_viewer_executable,
     launch_viewer,
+    render_cube_png,
+    view_checked_cube,
     view_input_draft,
     view_vibration_scene,
+    viewer_version,
 )
 from tests.test_cube import synthetic_cube
 from tests.test_interface_operations import TTY
@@ -29,9 +33,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MOLECULAR_VIB = ROOT / 'examples' / 'vibration-results' / 'molecular.txt'
 
 
-def _make_mock_viewer(directory: Path, log_path: Path, *, exit_code: int = 0, stderr_msg: str = '') -> Path:
-    """Create a tiny Python mock viewer that records argv and inspected input bytes."""
+MOCK_PNG = b'\x89PNG\r\n\x1a\nmock-data'
+
+
+def _make_mock_viewer(directory: Path, log_path: Path, *, exit_code: int = 0, stderr_msg: str = '',
+                      version: str = '', write_png: bool = True, mutate_on_render: Path | None = None,
+                      mutate_when_primary: Path | None = None) -> Path:
+    """Record argv and input bytes; optionally mutate a source after writing the PNG."""
     script = directory / 'mock-viewer'
+    mutation_path = str(mutate_on_render) if mutate_on_render is not None else None
+    mutation_primary = str(mutate_when_primary) if mutate_when_primary is not None else None
     script.write_text(
         f'#!{sys.executable}\n'
         'import json, sys\n'
@@ -42,8 +53,28 @@ def _make_mock_viewer(directory: Path, log_path: Path, *, exit_code: int = 0, st
         'if args and not args[0].startswith("-") and Path(args[0]).is_file():\n'
         '    snapshot = Path(args[0]).read_text(encoding="utf-8", errors="replace")\n'
         'record = {"args": args, "snapshot": snapshot}\n'
+        'if "--color-cube" in args:\n'
+        '    color = Path(args[args.index("--color-cube") + 1])\n'
+        '    if color.is_file():\n'
+        '        record["color_hex"] = color.read_bytes().hex()\n'
         'with log.open("a", encoding="utf-8") as fh:\n'
         '    fh.write(json.dumps(record) + "\\n")\n'
+        'if args == ["--version"]:\n'
+        f'    print({version!r})\n'
+        f'if {write_png!r} and not {exit_code}:\n'
+        '    for i, arg in enumerate(args):\n'
+        '        if arg == "--render-png" or arg.startswith("--render-png="):\n'
+        '            path = Path(args[i+1] if arg == "--render-png" else arg.split("=", 1)[1])\n'
+        '            with path.open("wb" if "--overwrite" in args else "xb") as png:\n'
+        f'                png.write({MOCK_PNG!r})\n'
+        '            print(f"Wrote {path}")\n'
+        f'            source = {mutation_path!r}\n'
+        f'            primary = {mutation_primary!r}\n'
+        '            if source is not None and (primary is None or args[:1] == [primary]):\n'
+        '                original = Path(source)\n'
+        '                replacement = original.with_suffix(".replacement")\n'
+        '                replacement.write_bytes(original.read_bytes() + b"\\n")\n'
+        '                replacement.replace(original)\n'
         f'if {stderr_msg!r}:\n'
         f'    sys.stderr.write({stderr_msg!r} + "\\n")\n'
         f'sys.exit({exit_code})\n',
@@ -104,6 +135,137 @@ class ViewerModuleTests(unittest.TestCase):
                 launch_viewer(executable=failing)
             self.assertIn('bad cube header', str(ctx.exception))
 
+    def test_headless_render_and_version_without_display(self):
+        self.mock_viewer = _make_mock_viewer(self.root, self.log, version='  cp2kkit-viewer 0.2.2  ')
+        with patch.dict(os.environ, {'DISPLAY': ''}), redirect_stderr(io.StringIO()):
+            self.assertEqual(viewer_version(self.mock_viewer), 'cp2kkit-viewer 0.2.2')
+            for i in range(2):
+                png = self.root / f'headless-{i}.png'
+                flags = ('--render-png', png) if not i else (f'--render-png={png}',)
+                self.assertEqual(launch_viewer(viewer_args=flags, executable=self.mock_viewer), 0)
+                self.assertEqual(png.read_bytes(), MOCK_PNG)
+            with self.assertRaisesRegex(KitError, 'Missing path for --render-png'):
+                launch_viewer(viewer_args=('--render-png=',), executable=self.mock_viewer)
+        self.assertEqual([call['args'] for call in _read_invocations(self.log)],
+                         [['--version'], ['--render-png', str(self.root / 'headless-0.png')],
+                          ['--render-png', str(png)]])
+
+    def test_render_metadata_and_preflight(self):
+        cube, png = self.root / 'field.cube', self.root / 'field.png'
+        cube.write_text(synthetic_cube([0] * 4))
+        kwargs = {'executable': self.mock_viewer, 'rot': '-90,0,0', 'color_range': '-1:1',
+                  'boundary': '-0.1:1,-0.1:1,-0.1:1'}
+        png.symlink_to(self.root / 'missing')
+        with self.assertRaises(OutputExists):
+            render_cube_png(cube, png, 'bohr', **kwargs)
+        png.unlink()
+        with self.assertRaisesRegex(KitError, 'unknown spatial unit'):
+            render_cube_png(cube, png, None, **kwargs)
+        for flag in ('--overwrite', '--render-png', '--render-png=alternate.png'):
+            with self.subTest(flag=flag), self.assertRaisesRegex(KitError, 'cannot be overridden or overwritten'):
+                render_cube_png(cube, png, 'bohr', viewer_args=(flag,), **kwargs)
+        self.assertFalse(self.log.exists())
+        with patch.dict(os.environ, {'DISPLAY': ''}), redirect_stderr(io.StringIO()):
+            report = render_cube_png(cube, png, 'bohr', **kwargs)
+        args = _read_invocations(self.log)[0]['args']
+        self.assertEqual(report, {'path': str(png), 'sha256': hashlib.sha256(MOCK_PNG).hexdigest(),
+                                  'size_bytes': len(MOCK_PNG), 'viewer_version': None,
+                                  'command': [str(self.mock_viewer), *args]})
+        for flag in ('--rot=-90,0,0', '--color-range=-1:1', '--boundary=-0.1:1,-0.1:1,-0.1:1'):
+            self.assertIn(flag, args)
+        self.assertNotIn('--overwrite', args)
+        self.assertEqual(_read_invocations(self.log)[1]['args'], ['--version'])
+        with self.assertRaises(OutputExists):
+            render_cube_png(cube, png, 'bohr', **kwargs)
+        self.assertEqual(len(_read_invocations(self.log)), 2)
+
+    def test_analyzed_cube_hashes_reject_mismatches_before_and_after_launch(self):
+        primary, color, png = (self.root / name for name in ('field.cube', 'color.cube', 'field.png'))
+        original = synthetic_cube([0, 1, 0, 1]).encode('utf-8')
+        digest = hashlib.sha256(original).hexdigest()
+        for label, unit, changed in (('Primary', 'bohr', primary), ('Color', None, color),
+                                     ('Color', 'bohr', color), ('Color', 'angstrom', color)):
+            for phase in ('header', 'payload', 'in-viewer'):
+                with self.subTest(label=label, unit=unit, phase=phase):
+                    primary.write_bytes(original)
+                    color.write_bytes(original)
+                    log = self.root / f'{label}-{unit}-{phase}.jsonl'
+                    viewer = _make_mock_viewer(self.root, log,
+                                               mutate_on_render=changed if phase == 'in-viewer' else None)
+                    kwargs = dict(color_cube=color, color_cube_length_unit=unit, executable=viewer,
+                                  expected_sha256=digest, color_cube_expected_sha256=digest)
+                    if phase == 'header':
+                        changed.write_bytes(original.replace(b'ELECTRON DENSITY', b'Electron density'))
+                    elif phase == 'payload':
+                        changed.write_bytes(original + b'\n')
+                    if phase != 'in-viewer':
+                        with patch.dict(os.environ, {'DISPLAY': ':0'}), self.assertRaisesRegex(ParseError, label):
+                            view_checked_cube(primary, 'bohr', **kwargs)
+                    with patch.dict(os.environ, {'DISPLAY': ''}), redirect_stderr(io.StringIO()), \
+                         self.assertRaisesRegex(ParseError, f'{label} CUBE SHA-256 mismatch'):
+                        render_cube_png(primary, png, 'bohr', **kwargs)
+                    self.assertFalse(png.exists())
+                    calls = _read_invocations(log)
+                    self.assertEqual(len(calls), int(phase == 'in-viewer'))
+                    if phase == 'in-viewer' and unit == 'angstrom':
+                        args = calls[0]['args']
+                        self.assertFalse(Path(args[args.index('--color-cube') + 1]).parent.exists())
+
+    def test_missing_verified_inputs_raise_parse_error(self):
+        cube = self.root / 'missing.cube'
+        with self.assertRaisesRegex(ParseError, 'Failed to read CUBE file'):
+            view_checked_cube(cube, 'bohr', expected_sha256='0' * 64, executable=self.mock_viewer)
+        with self.assertRaisesRegex(ParseError, 'Failed to read CUBE file'):
+            view_checked_cube(cube, 'bohr', color_cube=cube, color_cube_length_unit='bohr',
+                              color_cube_expected_sha256='0' * 64, executable=self.mock_viewer)
+        self.assertFalse(self.log.exists())
+
+    def test_staged_color_preserves_bytes_and_cleans_up_on_viewer_failure(self):
+        density, color = self.root / 'density.cube', self.root / 'color.cube'
+        density.write_text(synthetic_cube([0, 1, 0, 1]))
+        original = (b'Generic\r\nPotential\r\n1 0 0 0\r\n'
+                    b'  -2\t1.000 0 0\r\n-1  0 1 0\n-2 0 0 1\r\n'
+                    b' 1 0 0 0 0\r\n 1.234E+00\t-2.0\r\n+0.000  -0.0')
+        color.write_bytes(original)
+        viewer = _make_mock_viewer(self.root, self.log, exit_code=1)
+        with patch.dict(os.environ, {'DISPLAY': ':0'}), self.assertRaisesRegex(KitError, 'status 1'):
+            view_checked_cube(density, 'bohr', color_cube=color, color_cube_length_unit='bohr',
+                              color_cube_expected_sha256=hashlib.sha256(original).hexdigest(), executable=viewer)
+        call = _read_invocations(self.log)[0]
+        args = call['args']
+        staged = Path(args[args.index('--color-cube')+1])
+        self.assertNotEqual(staged, color)
+        self.assertFalse(staged.parent.exists())
+        self.assertEqual(color.read_bytes(), original)
+        self.assertEqual(bytes.fromhex(call['color_hex']),
+                         b'cp2kkit viewer-color-cube\n'
+                         b'length_unit=bohr; OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z\n'
+                         b'1 0 0 0\r\n  2\t1.000 0 0\r\n1  0 1 0\n2 0 0 1\r\n'
+                         b' 1 0 0 0 0\r\n 1.234E+00\t-2.0\r\n+0.000  -0.0')
+
+    def test_standard_bohr_color_does_not_stage(self):
+        density, color = self.root / 'density.cube', self.root / 'color.cube'
+        density.write_text(synthetic_cube([0, 1, 0, 1]))
+        color.write_text(synthetic_cube([1, -2, 3, -4], comments=('-Quickstep-', 'HARTREE POTENTIAL')))
+        with patch.dict(os.environ, {'DISPLAY': ':0'}), \
+             patch('cp2kkit.viewer.tempfile.TemporaryDirectory', side_effect=AssertionError('unexpected staging')):
+            view_checked_cube(density, 'bohr', color_cube=color, color_cube_length_unit='bohr',
+                              color_cube_expected_sha256=hashlib.sha256(color.read_bytes()).hexdigest(),
+                              executable=self.mock_viewer)
+        call = _read_invocations(self.log)[0]
+        self.assertEqual(call['args'][call['args'].index('--color-cube')+1], str(color))
+        self.assertEqual(bytes.fromhex(call['color_hex']), color.read_bytes())
+
+    def test_viewer_options_fail_before_launch(self):
+        for options in ({'iso_style': 'bad'}, {'iso_palette': 'bad'}, {'view_axis': 'bad'},
+                        {'mode': 'bad'}, {'theme': 'bad'}, {'color_range': '-1:1', 'color_symmetric': True}):
+            with self.subTest(options=options), self.assertRaises(KitError):
+                view_checked_cube(self.root / 'field.cube', 'bohr', executable=self.mock_viewer, **options)
+        self.assertFalse(self.log.exists())
+        mock = _make_mock_viewer(self.root, self.log, write_png=False)
+        with self.assertRaisesRegex(KitError, 'did not create a regular PNG'), patch.dict(os.environ, {'DISPLAY': ''}):
+            render_cube_png(self.root / 'field.cube', self.root / 'output.png', 'bohr', executable=mock)
+
     def test_temp_scene_and_draft_staging_and_cleanup(self):
         scene = {'schema': 'cp2kkit-viewer-scene-v1', 'title': 'demo', 'atoms': [], 'modes': []}
         with patch.dict(os.environ, {'DISPLAY': ':0'}, clear=False):
@@ -145,9 +307,9 @@ class ViewerCLITests(unittest.TestCase):
         self.cube_a.write_text(synthetic_cube([1, 2, 5, 4]), encoding='utf-8')
         self.cube_pot.write_text(synthetic_cube([0.1, -0.2, 0.3, -0.4]), encoding='utf-8')
 
-    def run_cli(self, argv):
+    def run_cli(self, argv, display=':0'):
         out, err = io.StringIO(), io.StringIO()
-        with patch.dict(os.environ, {'DISPLAY': ':0'}, clear=False), \
+        with patch.dict(os.environ, {'DISPLAY': display}, clear=False), \
              redirect_stdout(out), redirect_stderr(err):
             code = main(argv)
         return code, out.getvalue(), err.getvalue()
@@ -183,7 +345,31 @@ class ViewerCLITests(unittest.TestCase):
             ])
             self.assertEqual(code, 0, err)
         self.assertEqual([call['args'] for call in _read_invocations(self.log)],
-                         [[str(self.co2_xyz), '--boundary', boundary]] * 2)
+                         [[str(self.co2_xyz), f'--boundary={boundary}']] * 2)
+
+    def test_view_forwards_explicit_camera_render_and_style_options(self):
+        png = self.root / 'view.png'
+        base = ['view', str(self.cube_ab), '--viewer', str(self.mock_viewer), '--render-png', str(png)]
+        opts = ['--width', '640', '--height', '480', '--supersample', '2', '--transparent', '--overwrite',
+                '--view-axis', 'y', '--rot', '-30,-45,15', '--zoom', '1.25', '--frame', '1',
+                '--mode-index', '2', '--phase', '-90', '--iso-style', 'smooth', '--iso-opacity', '0.55',
+                '--iso-palette', 'mo-rb', '--color-range', '-1:2', '--colorbar-label', 'ESP (au)',
+                '--no-colorbar', '--no-axes']
+        code, _, err = self.run_cli(base + opts, display='')
+        self.assertEqual(code, 0, err)
+        call = _read_invocations(self.log)[0]['args']
+        self.assertCountEqual(call, [str(self.cube_ab), '--render-png', str(png),
+                                     *(arg for arg in opts if arg not in ('--rot', '-30,-45,15', '--color-range', '-1:2', '-90')),
+                                     '--rot=-30,-45,15', '--color-range=-1:2', '-90.0'])
+        self.assertEqual(png.read_bytes(), MOCK_PNG)
+        self.assertEqual(self.run_cli(base, display='')[0], 5)
+        self.assertEqual(len(_read_invocations(self.log)), 1)
+        code, _, err = self.run_cli(base + ['--overwrite', '--color-symmetric'], display='')
+        self.assertEqual(code, 0, err)
+        call = _read_invocations(self.log)[1]['args']
+        self.assertIn('--color-symmetric', call)
+        for flag in ('--color-range', '--colorbar-label', '--iso-palette'):
+            self.assertNotIn(flag, call)
 
     def test_cube_diff_and_cube_check_view_flags(self):
         diff_out = self.root / 'diff.cube'

@@ -83,6 +83,15 @@ Implemented local operations:
   `x`, `y` or `z` (default), not necessarily a Cartesian cut. Reuses the CUBE
   interpretation assertions and writes an exclusive CSV and `<output>.json`
   sidecar; `d` shows full details. Integrals are not charge partitioning.
+- **6 / 4 Analyze molecular orbital CUBE (0.5.1):** runs `cube_mo` streaming
+  normalization, lobe weights, shift-invariant `V_IPR`, and histogram
+  isosurface recommendation on a signed orbital CUBE, offering `d` details,
+  `v` interactive `cp2kkit-viewer` launch, and `p` headless PNG export.
+- **6 / 5 Analyze electrostatic potential (ESP) CUBE (0.5.1):** converts
+  explicitly declared or CP2K `v_hartree` potentials to physical ESP, optionally
+  evaluates area-weighted Politzer–Murray surface descriptors on a matching
+  electron-density isosurface, and offers `d` details, `v` viewer inspection,
+  and `p` headless PNG export without double-flipping signs.
 - **7 Vibrational analysis:** directly opens the [bounded frequency workflow](vibration-results-contract.md),
   with semantic ID `vibration` and no structure requirement. Selecting `v`
   prompts for an explicit reference geometry and opens the modes in

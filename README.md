@@ -2,7 +2,7 @@
 
 A Python toolkit connecting CP2K output reading, traceable post-processing, and
 non-destructive input generation. The original MVP planning baseline is preserved in
-[the roadmap](docs/roadmap.md). **v0.5.0 preliminary implementation**, not a production
+[the roadmap](docs/roadmap.md). **v0.5.1 preliminary implementation**, not a production
 release certified with actual CP2K runs.
 
 cp2kkit is an independent CP2K toolkit, not an internal component of a workflow
@@ -16,8 +16,8 @@ and [public contract index](docs/contracts.md).
 - Analysis does not modify existing inputs, restart files or raw outputs, or run
   or submit CP2K. The optional Shermo integration executes only on explicit request.
 - The six MVP features have entry points, with additional `generate-input`,
-  `cube-check`, `cube-diff`, `cube-planar`, `vibration`, `thermochemistry`,
-  `shermo-read`, `match-trajectory` and `view` commands.
+  `cube-check`, `cube-diff`, `cube-planar`, `cube-mo`, `cube-esp`, `vibration`,
+  `thermochemistry`, `shermo-read`, `match-trajectory` and `view` commands.
 - The core uses Python's standard library; Rich styling and Matplotlib are optional.
 - Outputs include schema, units, SHA-256, line numbers, and original text.
   Missing values are not zero.
@@ -26,13 +26,18 @@ and [public contract index](docs/contracts.md).
 - Energies can be extracted from failed jobs without becoming valid scientific results.
 
 An optional companion Linux X11 viewer (`cp2kkit-viewer`, maintained in its own
-standalone repository) integrates with `cp2kkit` through `cp2kkit view`, CLI
-`--view` (`cube-diff`, `cube-check`, `vibration`, `export-structure`,
-`generate-input`, `match-trajectory`), and `v` inside the interactive TUI menus. `cp2kkit` itself
-remains pure Python; install the companion `cp2kkit-viewer` package/binary into
-the same Python environment (`cp2kkit[viewer]`) or on `PATH` (or configure
-`CP2KKIT_VIEWER` / `--viewer`). Standalone CUBEs are not wrapped by default,
-and dual-CUBE color mapping requires matching spatial grids.
+standalone repository) integrates with `cp2kkit` through `cp2kkit view` and
+TUI viewer actions. The `--view` option opens an interactive window for
+`cube-diff`, `cube-check`, single-input `cube-mo`, `cube-esp`, `vibration`,
+`export-structure`, `generate-input`, and `match-trajectory`. Headless
+`--render-png` is supported by `view`, single-input `cube-mo`, and `cube-esp`;
+use `cube-mo --render-dir` for a batch. The MO and ESP TUI menus offer `v`
+for interactive viewing and `p` for headless PNG export.
+`cp2kkit` itself remains pure Python; install the companion
+`cp2kkit-viewer` package/binary into the same Python environment (`cp2kkit[viewer]`)
+or on `PATH` (or configure `CP2KKIT_VIEWER` / `--viewer`). Standalone CUBEs are
+not wrapped by default, and dual-CUBE color mapping requires matching spatial
+and atom alignment in the viewer.
 
 ## Planned 0.3.x functional and method coverage
 
@@ -48,7 +53,58 @@ input generation; version 0.3.3 adds BHandHLYP, M06-2X and configurable PBEh.
 All 21 referenced DFT selections now have bounded generation support; this is
 not full Multiwfn feature/combination coverage.
 
-## Current version: 0.5.0
+## Current version: 0.5.1
+
+Version **0.5.1** adds bounded streaming **molecular orbital (`cube-mo`)** and
+**electrostatic potential (`cube-esp`)** CUBE post-processing plus headless PNG
+and interactive `cp2kkit-viewer` workflows, while keeping the standard-library
+core, exchange schema **0.1.0**, exit codes (`0/2/3/4/5/6/7`), and main-menu
+numbering (`1–7`) unchanged:
+
+- **Extended `cube-check` scalar recognition:** CP2K `-Quickstep-` `HARTREE
+  POTENTIAL` (`hartree-potential`, `hartree/e`), `WAVEFUNCTION ...`
+  (`orbital-amplitude`, `bohr^(-3/2)`, recording raw frontier offsets and
+  CP2K 2026.2 title-offset quirks), and derived `cp2kkit cube-mo` / `cube-esp`
+  headers (`orbital-density` reports `orbital_probability`). `cube-diff` and
+  `cube-planar` still reject non-density CUBEs.
+- **`cp2kkit cube-mo` (TUI 6/4):** O(1)-memory orbital $L^2$ normalization,
+  positive/negative lobe weights, periodic-shift-invariant $V_{\text{IPR}}$,
+  raw-grid moments, exact `--iso` enclosure or log-histogram isovalue
+  recommendations, optional exclusive $|\psi|^2$ CUBE (`--write-density-cube`)
+  and native-grid planar CSV (`--planar-csv`), plus single-input `--view`
+  and `--render-png` or per-orbital PNGs via `--render-dir`.
+- **`cp2kkit cube-esp` (TUI 6/5):** explicit-convention ESP sign/unit
+  conversion (`hartree/e`, `eV/e`, `kcal/(mol*e)` or `electron-potential`),
+  optional converted CUBE (`--write-esp-cube`) and planar profile
+  (`--planar-csv`), and streaming two-slab Marching-Tetrahedra
+  density-isosurface analysis (`--density-cube`) with area-weighted
+  Politzer–Murray descriptors (`sigma_pos_sq`, `sigma_neg_sq`, `sigma_tot_sq`,
+  `overall_variance`, `nu`, `nu_sigma_tot_sq`, `pi_internal_charge_separation`,
+  `mpi_molecular_polarity_index`), discrete vertex extrema, and anti-double-flip
+  viewer color mapping (`rwb` default).
+- **Headless viewer bridge (`src/cp2kkit/viewer.py`, `cp2kkit view`):** supports
+  headless `--render-png` without requiring `DISPLAY`. MO/ESP rendering
+  checks analyzed CUBE hashes before launch and rechecks them before
+  accepting the PNG. The optional `cp2kkit-viewer>=0.1.0` dependency floor
+  does not guarantee headless features; see the contract for `0.2.1`/`0.2.2`
+  coverage and optional styling/color-scale flags.
+
+```bash
+# Single orbital analysis with recommended 0.85 isosurface and headless PNG
+cp2kkit cube-mo water-WFN_00004_1-1_0.cube -o homo.json --enclose-fraction 0.85 \
+  --render-png homo.png --iso-palette mo-rb
+
+# Physical ESP mapped onto electron-density 0.001 e/bohr^3 isosurface (Politzer-Murray + PNG)
+cp2kkit cube-esp water-v_hartree-1_0.cube --density-cube water-ELECTRON_DENSITY-1_0.cube \
+  --density-iso 0.001 --esp-unit kcal/mol --write-esp-cube water-esp.cube \
+  --color-symmetric --colorbar-label "ESP (kcal/mol)" --render-png water-esp.png -o water-esp.json
+```
+
+See the [MO and ESP post-processing contract](docs/cube-mo-esp-contract.md).
+Format checks, synthetic regression tests, and headless PNG rendering do not
+certify CP2K SCF/virtual convergence, work functions, or all-electron nuclear ESP.
+
+## Retained packaging and CI checks (0.5.0)
 
 PKG-1 adds lightweight GitHub Actions CI for core-only Python 3.10–3.14
 and for `[plot,ui]` on Python 3.10 and 3.12. Run

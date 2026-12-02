@@ -1,14 +1,15 @@
 # Development status and next steps
 
-Current software: **0.5.0**; schema: **0.1.0**.
+Current software: **0.5.1**; schema: **0.1.0**.
 
 ## Planned 0.5.x release sequence
 
-Status: **PKG-1 implemented in 0.5.0**; **DOC-1** and **AGENT-1** remain
-planned. The `0.5.x` cycle has three
-infrastructure and interface stages sequentially while keeping the core package
-pure Python standard library, preserving exchange schema **0.1.0** (unless an
-explicit breaking schema decision is made separately), and preserving existing
+Status: **PKG-1 implemented in 0.5.0**, followed by **0.5.1** (bounded
+molecular-orbital and electrostatic-potential CUBE post-processing with
+headless/interactive `cp2kkit-viewer` integration); **DOC-1** and **AGENT-1**
+remain planned for `0.5.2+`. The `0.5.x` cycle keeps the core package
+pure Python standard library, preserves exchange schema **0.1.0** (unless an
+explicit breaking schema decision is made separately), and preserves existing
 CLI exit codes (`0/2/3/4/5/6/7`), main-menu numbering (`1–7`), and
 non-destructive evidence rules. No delivery dates, package publication, or
 native CP2K certification are implied.
@@ -27,6 +28,26 @@ in a later `0.5.x` round. See the
 [Agent integration and optional MCP track](#planned-agent-integration-and-optional-mcp-support)
 and [review follow-up backlog](#review-follow-up-backlog) below for detailed
 acceptance boundaries.
+
+## 0.5.1 molecular orbital and ESP CUBE post-processing
+
+- Extend `cube.py` to recognize CP2K `HARTREE POTENTIAL` (`hartree-potential`,
+  `hartree/e`), CP2K `WAVEFUNCTION ...` (`orbital-amplitude`, `bohr^(-3/2)`),
+  and derived `cp2kkit cube-mo`/`cube-esp` headers, while preserving
+  density-only rules in `cube-diff`/`cube-planar` and flagging CP2K 2026.2
+  orbital title-offset quirks without altering `mo_index`/`spin_channel`.
+- Add `cube_mo.py` (`cp2kkit cube-mo` / TUI **6/4**) for streaming O(1)-memory
+  orbital normalization, lobe weights, shift-invariant `V_IPR`, histogram-based
+  isosurface recommendations, and optional exclusive `|\psi|^2` CUBE or planar
+  CSV export.
+- Add `cube_esp.py` (`cp2kkit cube-esp` / TUI **6/5**) for explicit-convention
+  ESP sign/unit conversion, planar potential profiles, and two-slab streaming
+  Marching-Tetrahedra Politzer-Murray density-isosurface statistics.
+- Upgrade `viewer.py` and `cp2kkit view` for headless `--render-png` without
+  `DISPLAY`, anti-double-flip ESP mapping, and optional `cp2kkit-viewer` 0.2.2
+  palette/color-range/colorbar-label forwarding while preserving `0.2.1`
+  compatibility and schema **0.1.0**. See the
+  [MO and ESP contract](cube-mo-esp-contract.md).
 
 ## 0.5.0 packaging, CI, and clean-venv checks (PKG-1)
 

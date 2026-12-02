@@ -11,7 +11,9 @@ from .input_tui import Cancelled, SessionExit, Field, Menu, run_interactive
 from .inputgen import InputSettings
 from .presentation import require_terminal
 from .structure import is_structure_path, read_structure
-from .viewer import view_checked_cube, view_matched_structure, view_structure, view_vibration_scene
+from .viewer import (esp_view_options, render_esp_surface_png, render_mo_cube_png, view_checked_cube,
+                     view_esp_surface, view_matched_structure, view_mo_cube, view_structure,
+                     view_vibration_scene)
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,9 @@ ANALYSIS_GROUPS = {
                                             ('match_trajectory', 'Match trajectory to output'))),
     'cube_analysis': ('CUBE analysis', (('cube_check', 'Check scalar CUBE'),
                                         ('cube_diff', 'Subtract density CUBEs'),
-                                        ('cube_planar', 'Planar averages and cumulative integrals'))),
+                                        ('cube_planar', 'Planar averages and cumulative integrals'),
+                                        ('cube_mo', 'Analyze molecular orbital CUBE'),
+                                        ('cube_esp', 'Analyze electrostatic potential (ESP) CUBE'))),
 }
 
 
@@ -114,18 +118,31 @@ def _view_cube_tui(menu, path, length_unit):
                                                       flip_color_sign=flip_sign))
 
 
-def optional_details(menu, report, view_action=None):
+def optional_details(menu, report, view_action=None, png_action=None):
     from .io import json_text
-    prompt = ('Enter returns to main menu; d shows full details; v opens viewer; q exits: '
-              if view_action is not None else 'Enter returns to main menu; d shows full details; q exits: ')
+    actions = {'d': 'shows full details'}
+    if view_action is not None:
+        actions['v'] = 'opens viewer'
+    if png_action is not None:
+        actions['p'] = 'exports PNG without opening a window'
+    help_text = '; '.join(f'{key} {label}' for key, label in actions.items())
+    prompt = f'Enter returns to main menu; {help_text}; q exits: '
     raw = menu.ask(prompt).lower()
     while raw not in {'', '0', 'back'}:
         if raw == 'd':
             menu.show(json_text(report))
         elif raw == 'v' and view_action is not None:
             view_action()
+        elif raw == 'p' and png_action is not None:
+            path = menu.ask('New PNG output path; Enter/0/back skips export; cancel/q: ')
+            if path and path.lower() not in {'0', 'back'}:
+                try:
+                    report['rendered_png'] = png_action(path)
+                    menu.show(f"Generated path: {report['rendered_png']['path']}")
+                except (KitError, OSError) as exc:
+                    menu.show(f'Error: {exc}')
         else:
-            menu.show('Error: Select d, v or Enter.' if view_action is not None else 'Error: Select d or Enter.')
+            menu.show(f'Error: Select {", ".join(actions)} or Enter.')
         raw = menu.ask(prompt).lower()
 
 
@@ -326,6 +343,71 @@ def planar_analysis(menu):
     for warning in report['warnings']:
         menu.show(f'Warning: {warning}')
     return report
+
+
+def mo_analysis(menu):
+    from .cube_mo import analyze_mo_cube, resolve_display_iso
+
+    path = required_path(menu, 'Molecular orbital CUBE path')
+    report = analyze_mo_cube(path, options=cube_options(menu))
+    unit = report['input']['length_unit']
+    expected_sha256 = report['input']['source']['sha256']
+    norm = report['normalization']
+    isosurfaces = report['isosurface_analysis']
+    recommended = isosurfaces['primary_recommended_iso']
+    iso, iso_source, _ = resolve_display_iso(report)
+    menu.show(f'Molecular orbital CUBE: {Path(path).resolve()}')
+    menu.show(f"Sampled orbital norm: {norm['l2_norm']:.8g}; within tolerance: {norm['within_tolerance']}")
+    menu.show(f'Recommended isovalue: {recommended:.8g} bohr^(-3/2)' if recommended is not None
+              else 'Recommended isovalue: unavailable')
+    if isosurfaces['default_display_iso_adjusted']:
+        menu.show(f'Default display isovalue: {iso:.8g} bohr^(-3/2)' if iso is not None
+                  else 'Default display isovalue: unavailable; no isovalue passed to the viewer')
+    for warning in report['warnings']:
+        menu.show(f'Warning: {warning}')
+
+    def render_png(output):
+        rendered = render_mo_cube_png(path, output, unit, iso=iso, expected_sha256=expected_sha256)
+        rendered.update(iso=iso, iso_sign='both', iso_source=iso_source)
+        return rendered
+
+    optional_details(menu, report,
+                     view_action=lambda: _open_in_viewer(
+                         menu, lambda: view_mo_cube(path, unit, iso=iso, expected_sha256=expected_sha256)),
+                     png_action=render_png)
+
+
+def esp_analysis(menu):
+    from .cube_esp import INPUT_CONVENTIONS, analyze_esp_cube
+
+    path = required_path(menu, 'Electrostatic potential CUBE path')
+    options = cube_options(menu)
+    convention = analysis_choice(menu, 'Input potential convention', INPUT_CONVENTIONS, 'auto')
+    raw = menu.ask('Optional matching electron-density CUBE path; Enter skips; 0/back/cancel/q: ')
+    if raw.lower() in {'0', 'back'}:
+        raise Cancelled
+    density = str(Path(raw).expanduser()) if raw else None
+    density_options = cube_options(menu) if density is not None else None
+    density_iso = (menu.edit(Field('density_iso', 'Density isovalue (e/bohr^3)', 'float', positive=True), 0.001)
+                   if density is not None else 0.001)
+    report = analyze_esp_cube(path, options=options, potential_convention=convention,
+                              density_cube=density, density_options=density_options, density_iso=density_iso)
+    potential_length_unit = report['input']['length_unit']
+    viewer = esp_view_options(report)
+    stats = report['converted_statistics']
+    menu.show(f'Electrostatic potential (ESP) CUBE: {Path(path).resolve()}')
+    menu.show(f"Physical ESP range: {stats['minimum']:.8g} to {stats['maximum']:.8g} {stats['unit']}")
+    if 'surface_analysis' in report:
+        surface = report['surface_analysis']
+        menu.show(f"Density surface: {surface['triangle_count']} triangles; "
+                  f"area: {surface['total_area_angstrom2']:.8g} angstrom^2")
+    elif report['applied_sign_factor'] == -1:
+        menu.show('Warning: Without a density overlay the viewer shows native potential lobes, not the converted ESP sign.')
+    for warning in report['warnings']:
+        menu.show(f'Warning: {warning}')
+    optional_details(menu, report,
+                     view_action=lambda: _open_in_viewer(menu, lambda: view_esp_surface(path, potential_length_unit, **viewer)),
+                     png_action=lambda output: render_esp_surface_png(path, output, potential_length_unit, **viewer))
 
 
 def analysis_group(menu, action):
@@ -559,6 +641,10 @@ def analysis(menu, action):
         return parse_analysis(menu)
     if action == 'match_trajectory':
         return match_trajectory_analysis(menu)
+    if action == 'cube_mo':
+        return mo_analysis(menu)
+    if action == 'cube_esp':
+        return esp_analysis(menu)
     if action == 'plot':
         plot_analysis(menu)
         menu.ask('Enter/0/back returns; cancel/q: ')

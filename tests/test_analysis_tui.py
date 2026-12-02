@@ -13,11 +13,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cp2kkit.cli import main
+from cp2kkit.cube_esp import analyze_esp_cube
+from cp2kkit.cube_mo import analyze_mo_cube
 from cp2kkit.main_tui import run_main_menu
 from cp2kkit.parser import parse_output
 from cp2kkit.quality import quality_report
+from cp2kkit.viewer import VIEWER_ENV_VAR
 from tests.test_cube import synthetic_cube
 from tests.test_interface_operations import FIXTURES, TTY
+from tests.test_viewer_integration import MOCK_PNG, _make_mock_viewer, _read_invocations
 
 
 class AnalysisMenuTests(unittest.TestCase):
@@ -162,6 +166,108 @@ class AnalysisMenuTests(unittest.TestCase):
         self.assertAlmostEqual(report['total_integral_electrons'], 60)
         with csv_path.open(newline='') as stream:
             self.assertAlmostEqual(float(next(csv.DictReader(stream))['cumulative_electrons']), 60)
+
+    def test_mo_menu_6_4_details_view_and_headless_png(self):
+        self.cube.write_text(synthetic_cube([0]*7+[1], shape=(2, 2, 2),
+                                            comments=('-Quickstep-', 'WAVEFUNCTION 4 spin 1 i.e. HOMO - 0')))
+        invocations = self.root / 'mo-viewer.jsonl'
+        viewer = _make_mock_viewer(self.root, invocations, version='cp2kkit-viewer 0.2.2')
+        menu = ('6', '4', self.cube, '')
+        with patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ':0'}):
+            log = self.session(*menu, 'd', 'v', '', '0', loaded=True)
+        for text in ('4. Analyze molecular orbital CUBE', 'Sampled orbital norm: 1',
+                     'Recommended isovalue: 1 bohr^(-3/2)', 'Default display isovalue: 0.99 bohr^(-3/2)',
+                     '"operation": "mo_cube_analysis"', 'Opening viewer'):
+            self.assertIn(text, log)
+        view = _read_invocations(invocations)[0]['args']
+        self.assertEqual(view[0], str(self.cube))
+        self.assertEqual(view[view.index('--iso-sign')+1], 'both')
+        self.assertEqual(view[view.index('--iso')+1], '0.99')
+        self.assertNotIn('--render-png', view)
+
+        png = self.root / 'orbital.png'
+        with patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ''}):
+            log = self.session(*menu, 'p', png, 'p', png, 'd', '', '0')
+        self.assertIn(f'Generated path: {png}', log)
+        self.assertIn('Refusing to overwrite', log)
+        for text in ('"rendered_png":', '"iso": 0.99', '"iso_sign": "both"', '"iso_source": "default_display_iso"'):
+            self.assertIn(text, log)
+        self.assertEqual(png.read_bytes(), MOCK_PNG)
+        self.assertEqual([call['args'] for call in _read_invocations(invocations)],
+                         [view, [*view, '--render-png', str(png)], ['--version']])
+
+    def test_esp_menu_6_5_view_and_headless_png_with_mapped_density(self):
+        self.cube.write_text(synthetic_cube([1, -2] * 4, shape=(2, 2, 2),
+                                            comments=('-Quickstep-', 'HARTREE POTENTIAL')))
+        density = self.root / 'density.cube'
+        density.write_text(synthetic_cube([0] * 4 + [0.01] * 4, shape=(2, 2, 2),
+                                           comments=('-Quickstep-', 'ELECTRON DENSITY')))
+        invocations = self.root / 'esp-viewer.jsonl'
+        viewer = _make_mock_viewer(self.root, invocations)
+        menu = ('6', '5', self.cube, '', '', density, '', '0.002')
+        with patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ':0'}):
+            log = self.session(*menu, 'd', 'v', '', '0')
+        for text in ('5. Analyze electrostatic potential (ESP) CUBE', 'Physical ESP range: -1 to 2 hartree/e',
+                     'Density surface:', '"operation": "esp_cube_analysis"', 'Opening viewer'):
+            self.assertIn(text, log)
+        view = _read_invocations(invocations)[0]['args']
+        self.assertEqual(view[0], str(density))
+        self.assertIn('--flip-color-sign', view)
+        for flag, value in (('--color-cube', str(self.cube)), ('--iso', '0.002'),
+                            ('--iso-sign', 'pos'), ('--colormap', 'rwb')):
+            self.assertEqual(view[view.index(flag)+1], value)
+        png = self.root / 'esp.png'
+        with patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ''}):
+            log = self.session(*menu, 'p', png, '', '0')
+        self.assertIn(f'Generated path: {png}', log)
+        self.assertEqual(png.read_bytes(), MOCK_PNG)
+        self.assertEqual([call['args'] for call in _read_invocations(invocations)],
+                         [view, [*view, '--render-png', str(png)], ['--version']])
+
+    def test_mo_menu_rejects_input_changed_after_analysis(self):
+        comments = ('-Quickstep-', 'WAVEFUNCTION 4 spin 1 i.e. HOMO - 0')
+        self.cube.write_text(synthetic_cube([0] * 7 + [1], shape=(2, 2, 2), comments=comments))
+        invocations, png = self.root / 'mo-viewer.jsonl', self.root / 'orbital.png'
+        viewer = _make_mock_viewer(self.root, invocations)
+
+        def analyze_then_mutate(*args, **kwargs):
+            report = analyze_mo_cube(*args, **kwargs)
+            self.cube.write_text(synthetic_cube([0] * 7 + [2], shape=(2, 2, 2), comments=comments))
+            return report
+
+        with patch('cp2kkit.cube_mo.analyze_mo_cube', side_effect=analyze_then_mutate), \
+             patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ':0'}):
+            log = self.session('6', '4', self.cube, '', 'p', png, 'v', 'd', '', '0')
+        self.assertEqual(log.count('Error: Primary CUBE SHA-256 mismatch'), 2)
+        self.assertIn('"operation": "mo_cube_analysis"', log)
+        self.assertNotIn('"rendered_png"', log)
+        self.assertFalse(png.exists())
+        self.assertFalse(invocations.exists())
+
+    def test_esp_menu_rejects_potential_or_density_changed_after_analysis(self):
+        density = self.root / 'density.cube'
+        invocations, png = self.root / 'esp-viewer.jsonl', self.root / 'esp.png'
+        viewer = _make_mock_viewer(self.root, invocations)
+        for source, label in ((self.cube, 'Color'), (density, 'Primary')):
+            with self.subTest(source=source):
+                self.cube.write_text(synthetic_cube([1, -2] * 4, shape=(2, 2, 2),
+                                                   comments=('-Quickstep-', 'HARTREE POTENTIAL')))
+                density.write_text(synthetic_cube([0] * 4 + [0.01] * 4, shape=(2, 2, 2)))
+
+                def analyze_then_mutate(*args, **kwargs):
+                    report = analyze_esp_cube(*args, **kwargs)
+                    with source.open('ab') as stream:
+                        stream.write(b'\n')
+                    return report
+
+                with patch('cp2kkit.cube_esp.analyze_esp_cube', side_effect=analyze_then_mutate), \
+                     patch.dict(os.environ, {VIEWER_ENV_VAR: str(viewer), 'DISPLAY': ''}):
+                    log = self.session('6', '5', self.cube, '', '', density, '', '0.002', 'p', png, 'd', '', '0')
+                self.assertIn(f'Error: {label} CUBE SHA-256 mismatch', log)
+                self.assertIn('"operation": "esp_cube_analysis"', log)
+                self.assertNotIn('"rendered_png"', log)
+                self.assertFalse(png.exists())
+                self.assertFalse(invocations.exists())
 
     def test_cube_adapters_report_the_normalized_sidecar_path(self):
         fragment = self.root/'fragment.cube'

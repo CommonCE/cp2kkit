@@ -80,7 +80,7 @@ class CubeTests(unittest.TestCase):
                          'electron-density')
         with self.assertRaises(KitError):
             check_cube(path, CubeOptions(scalar_type='spin-density'))
-        for index, unknown_title in enumerate(('WAVEFUNCTION 4 spin 1', 'HARTREE POTENTIAL',
+        for index, unknown_title in enumerate(('WAVEFUNCTION 4 spin 1 extra', 'HARTREE POTENTIAL extra',
                                                title+' extra', title.lower())):
             unknown = self.cube(f'unknown-title-{index}.cube',
                                 comments=('-Quickstep-', unknown_title))
@@ -151,13 +151,32 @@ class CubeTests(unittest.TestCase):
         self.assertEqual(r["statistics"]["integral"]["quantity"], "raw_numerical_integral")
 
     def test_potential_and_total_charge_titles_are_not_electron_density(self):
-        for title in ('TOTAL DENSITY', 'HARTREE POTENTIAL', 'No Title'):
+        for title, scalar_type in (('TOTAL DENSITY', 'unknown'), ('HARTREE POTENTIAL', 'hartree-potential'),
+                                   ('WAVEFUNCTION 4 spin 1', 'orbital-amplitude'), ('No Title', 'unknown')):
             p = self.cube('not-electronic.cube', comments=('-Quickstep-',title))
             r = check_cube(p)
-            self.assertEqual(r['scalar_type'], 'unknown')
+            self.assertEqual(r['scalar_type'], scalar_type)
             self.assertEqual(r['statistics']['integral']['quantity'], 'raw_numerical_integral')
             with self.assertRaises(KitError):
                 diff_cubes([p,p], self.dir/'no.cube')
+
+    def test_esp_sign_conversion_header_provenance(self):
+        native = self.cube('native.cube', comments=('-Quickstep-', 'HARTREE POTENTIAL'))
+        self.assertIs(check_cube(native)['potential_convention']['sign_conversion_applied'], False)
+        loop = '; OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z'
+        for field, expected in (('', None), (' sign_conversion_applied=true', True),
+                                (' sign_conversion_applied=false', False)):
+            with self.subTest(field=field):
+                path = self.cube('esp.cube', comments=('cp2kkit cube-esp physical-esp',
+                    'cp2kkit scalar_type=physical-esp scalar_unit=hartree/e length_unit=bohr' + field + loop))
+                self.assertIs(check_cube(path)['potential_convention']['sign_conversion_applied'], expected)
+        for producer, kind, unit in (('cube-diff', 'electron-density-difference', 'e/bohr^3'),
+                                     ('cube-mo', 'orbital-density', 'bohr^(-3)')):
+            with self.subTest(producer=producer):
+                path = self.cube('invalid.cube', comments=(f'cp2kkit {producer} {kind}',
+                    f'cp2kkit scalar_type={kind} scalar_unit={unit} length_unit=bohr sign_conversion_applied=false' + loop))
+                with self.assertRaises(ParseError):
+                    check_cube(path)
 
     def test_negative_counts_are_explicit_convention(self):
         p = self.cube("negative.cube", [2]*4, shape=(-2, -1, -2), comments=("synthetic", "unknown field"))
