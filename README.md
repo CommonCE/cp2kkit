@@ -2,7 +2,7 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.5.4 preliminary implementation**
+**v0.5.5 preliminary implementation**
 
 cp2kkit is not an internal workflow-platform component. It produces observations,
 exchange files, and proposed inputs through its Python API and CLI. Downstream

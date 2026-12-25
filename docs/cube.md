@@ -163,9 +163,11 @@ successful-check JSON. Missing paths/usage exit 2; existing JSON targets exit 5.
   truncation/extra data, NaN/Inf, malformed atom/grid fields, numeric overflow,
   lines exceeding 1 MiB, binary/other formats.
 - Whitespace-delimited scalar values; recognized/asserted CP2K also accepts exact
-  native `(6E13.5E3)` fields when signed values abut. Fallback requires complete
-  13-character scientific fields, at most six per line; arbitrary numeric
-  concatenations, overflow asterisks and damaged fields are rejected.
+  native `(6E13.5E3)` fields when signed values abut, including trailing ASCII
+  space padding and standard Fortran processor-optional leading-zero omission
+  within 13-character fields. Fallback requires complete 13-character scientific
+  fields, at most six per line; arbitrary numeric concatenations, overflow
+  asterisks, non-finite exponents and damaged fields are rejected.
 - Bounded line iteration and compensated summation; no full text/token/grid arrays.
   Mainly retain headers and one line per input. Reject detectable changes during reading.
 

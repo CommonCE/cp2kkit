@@ -19,6 +19,9 @@ from unittest.mock import patch
 
 from cp2kkit.cli import main
 from cp2kkit.cube import CubeOptions, CubeReader, MAX_LINE_BYTES, check_cube, diff_cubes
+from cp2kkit.cube_esp import analyze_esp_cube
+from cp2kkit.cube_mo import analyze_mo_cube
+from cp2kkit.cube_profile import planar_profile
 from cp2kkit.errors import KitError, OutputExists, ParseError
 from cp2kkit.io import staged_files
 from cp2kkit.structure import BOHR_TO_ANGSTROM
@@ -107,12 +110,76 @@ class CubeTests(unittest.TestCase):
     def test_fixed_width_rejects_malformed_fields_and_nonfinite(self):
         for line in (' 0.10000E+001-0.20000E+001junk', '1.0-2.0',
                      ' 0.10000E+001-0.20000E+00x', '************* 0.10000E+001',
+                     '*************-0.20000E+001', '          NaN-0.20000E+001',
+                     ' 0.10000E+999-0.20000E+001-0.30000E+001 0.40000E+001',
+                     ' 0.10000E+001-0.20000E+001\t',
+                     '-0.10000E+001'*7,
                      ' 0.10000E+001-0.20000E+001 '*4):
             with self.subTest(line=line):
                 path = self.cube('invalid-fixed.cube')
                 path.write_text('\n'.join(path.read_text().splitlines()[:-1]+[line])+'\n')
                 with self.assertRaises(ParseError):
                     check_cube(path)
+
+    def test_cp2k_fixed_width_six_negative_trailing_space_and_optional_zero(self):
+        # Synthetic CP2K (6E13.5E3) rows: six adjacent negatives starting in
+        # column 1, trailing space padding, and optional omitted leading zero.
+        row1 = '-0.12345E-001-0.23456E-001-0.34567E-001-0.45678E-001-0.56789E-001-0.67890E-001'
+        row2 = '  .10000E+001 -.20000D+001   '
+        path = self.cube('dense-neg.cube', [0]*8, shape=(2, 2, 2),
+                         comments=('-Quickstep-', 'SPIN DENSITY'))
+        header = path.read_text().splitlines()[:-1]
+        path.write_text('\n'.join(header + [row1, row2]) + '\n', encoding='utf-8')
+        report = check_cube(path)
+        expected = [-0.012345, -0.023456, -0.034567, -0.045678, -0.056789, -0.067890, 1.0, -2.0]
+        self.assertAlmostEqual(report['statistics']['sum'], sum(expected), places=12)
+        self.assertAlmostEqual(report['statistics']['minimum'], -2.0, places=12)
+        self.assertAlmostEqual(report['statistics']['maximum'], 1.0, places=12)
+        self.assertEqual(report['source']['sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_cp2k_fixed_width_end_to_end_across_cube_callers(self):
+        def write_fixed(name, title, rows, shape=(2, 2, 2)):
+            base = self.cube(name, [0]*math.prod(shape), shape=shape, comments=('-Quickstep-', title))
+            header = base.read_text().splitlines()[:-1]
+            base.write_text('\n'.join(header + list(rows)) + '\n', encoding='utf-8')
+            return base
+
+        # 1) cube-mo: signed orbital amplitudes with adjacent negatives.
+        mo_path = write_fixed(
+            'mo-fixed.cube', 'WAVEFUNCTION 4 spin 1 i.e. HOMO - 0',
+            ['-0.50000E+000-0.50000E+000 0.50000E+000-0.50000E+000',
+             ' 0.50000E+000-0.50000E+000-0.50000E+000 0.50000E+000'])
+        mo_report = analyze_mo_cube(mo_path)
+        self.assertAlmostEqual(mo_report['normalization']['l2_norm'], 2.0, places=12)
+        self.assertAlmostEqual(mo_report['normalization']['negative_lobe_weight'], 1.25, places=12)
+
+        # 2) cube-esp: native V_HARTREE_CUBE with dense negative values + two-pass density surface.
+        esp_path = write_fixed(
+            'esp-fixed.cube', 'HARTREE POTENTIAL',
+            ['-0.10000E+001-0.20000E+001-0.10000E+001-0.20000E+001',
+             '-0.10000E+001-0.20000E+001-0.10000E+001-0.20000E+001'])
+        rho_path = self.cube('rho-surface.cube', [0.0]*4 + [0.01]*4, shape=(2, 2, 2))
+        esp_report = analyze_esp_cube(esp_path, density_cube=rho_path, density_iso=0.002)
+        self.assertAlmostEqual(esp_report['raw_statistics']['minimum'], -2.0, places=12)
+        self.assertAlmostEqual(esp_report['converted_statistics']['maximum'], 2.0, places=12)
+        self.assertGreater(esp_report['surface_analysis']['triangle_count'], 0)
+
+        # 3) cube-planar and cube-diff: SPIN DENSITY with adjacent negatives.
+        spin_ab = write_fixed(
+            'spin-ab.cube', 'SPIN DENSITY',
+            ['-0.10000E+001-0.20000E+001-0.30000E+001-0.40000E+001',
+             ' 0.10000E+001-0.10000E+001-0.20000E+001 0.20000E+001'])
+        spin_a = write_fixed(
+            'spin-a.cube', 'SPIN DENSITY',
+            ['-0.10000E+001-0.10000E+001-0.10000E+001-0.10000E+001',
+             ' 0.00000E+000-0.10000E+001-0.10000E+001 0.10000E+001'])
+        profile = planar_profile(spin_ab, axis='x')
+        self.assertAlmostEqual(profile['total_integral_electrons'], -10.0, places=12)
+        self.assertAlmostEqual(profile['planes'][0]['slab_electrons'], -10.0, places=12)
+        self.assertAlmostEqual(profile['planes'][1]['slab_electrons'], 0.0, places=12)
+        diff_out = self.dir / 'spin-diff.cube'
+        diff_report = diff_cubes([spin_ab, spin_a], diff_out)
+        self.assertAlmostEqual(diff_report['statistics']['integral']['value'], -5.0, places=12)
 
     def test_nonorthogonal_constant_field(self):
         # det([1,0,0], [1,2,0], [0,1,3])=6, 8 samples of value 2 -> 96.

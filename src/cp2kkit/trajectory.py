@@ -9,7 +9,7 @@ from sys import float_info
 from . import __version__
 from .errors import AmbiguousProject, KitError, ParseError
 from .models import OPTIMIZATION_CRITERIA, SCHEMA_VERSION, Evidence, Run
-from .parser import NUMBER, _parse_output_with_ranges, number
+from .parser import NUMBER, _parse_output_stream, number
 from .quality import quality_report
 from .structure import Structure, read_xyz_frames
 
@@ -135,15 +135,10 @@ def _output_steps(segment, tolerance):
         yield step, opt, value, source, len(records), selection == "ambiguous", selection
 
 
-def _segment_atom_count(lines, span, source_path):
-    start_line, end_line = span
+def _segment_atom_count(observed_records, source_path):
     records, warnings = [], []
-    for line_no in range(start_line, end_line + 1):
-        raw = lines[line_no - 1]
-        match = _ATOM_COUNT_LINE.fullmatch(raw.strip())
-        if match is None:
-            continue
-        value = _ATOM_COUNT_VALUE.fullmatch(match[1])
+    for line_no, raw, remainder in observed_records:
+        value = _ATOM_COUNT_VALUE.fullmatch(remainder)
         if value is not None:
             try:
                 count = int(value[1])
@@ -187,10 +182,18 @@ def match_trajectory(output: Run | str | Path, trajectory_path: str | Path, *, s
         raise KitError("Energy tolerance must be finite and nonnegative (hartree)")
     if requested_step is not None and type(requested_step) is not int:
         raise KitError("Requested optimization step must be an integer")
+    observed_atoms = defaultdict(list)
     if isinstance(output, Run):
         run = output
     else:
-        run, lines, ranges = _parse_output_with_ranges(output)
+        def observe_atom_count(seg_id, line_no, raw):
+            stripped = raw.strip()
+            if stripped and stripped[0] in "-Tt":
+                match = _ATOM_COUNT_LINE.fullmatch(stripped)
+                if match is not None:
+                    observed_atoms[seg_id].append((line_no, raw, match[1]))
+
+        run = _parse_output_stream(output, line_observer=observe_atom_count)
     if segment is None:
         if len(run.segments) > 1:
             choices = ", ".join(str(i) for i in range(1, len(run.segments) + 1))
@@ -208,7 +211,7 @@ def match_trajectory(output: Run | str | Path, trajectory_path: str | Path, *, s
     output_atom_count, output_atom_count_sources = None, []
     if not isinstance(output, Run):
         output_atom_count, output_atom_count_sources, issues = _segment_atom_count(
-            lines, ranges[segment - 1], run.source["path"])
+            observed_atoms[segment - 1], run.source["path"])
         warnings.extend(issues)
     for structure, comment in read_xyz_frames(trajectory_path):
         source = structure.source

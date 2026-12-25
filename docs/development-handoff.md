@@ -1,4 +1,4 @@
-# Development handoff: 0.5.4 and follow-up priorities
+# Development handoff: 0.5.5 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**.
 
@@ -17,7 +17,80 @@ and historical validation evidence separate from current checks.
 3. Use the [history index](history/README.md) for closed milestones and their
    evidence; historical test counts are not current totals.
 
-## Current handoff: 0.5.4
+## Current handoff: 0.5.5
+
+**Track 1 hardening, PERF-1, and ROB-1** are implemented in software `0.5.5`.
+Exchange schema `0.1.0`, MCP tool contract `1.0.0`, core pure-Python stdlib
+dependencies, CLI subcommands, TUI main-menu numbering (`1–7`), and exit codes
+(`0/2/3/4/5/6/7`) are unchanged.
+
+- **CUBE `(6E13.5E3)` parsing hardening (`src/cp2kkit/cube.py`):**
+  Audited `CubeReader` against CP2K `2026.2` `pw/realspace_grid_cube.F`
+  (`(6E13.5E3)`). Hardened `_parse_value_line` and `CP2K_VALUE_FIELD` to trim
+  trailing ASCII spaces while preserving leading spaces for positive fields and
+  to accept Fortran processor-optional leading-zero omission within exact
+  13-character fields, without relaxing count, finite/overflow, asterisk,
+  >6-field, or non-CP2K rejection. Added end-to-end adjacent-negative
+  regressions across `cube-check`, `cube-diff`, `cube-planar`, `cube-mo`, and
+  `cube-esp`.
+- **PERF-1 streaming discovery and output parsing (`io.py`, `discovery.py`,
+  `parser.py`, `trajectory.py`, `thermochemistry.py`):**
+  Added `io.TextLineStream` / `io.stream_text_lines` with strict incremental
+  UTF-8 decoding, `str.splitlines()` boundary parity, and exact full-byte
+  SHA-256 while retaining `io.read_text` and `io.decode_utf8_with_provenance`
+  for full-text callers. Streamed directory discovery (complete-line block
+  scans to EOF for all project names), output parsing (lazy `Evidence` and
+  lossless fast-path filtering), trajectory atom-count observation, and
+  single-point thermochemistry metadata inspection, preserving shared-logic
+  parity with `agent.py` / `agent_workspace.py`.
+  - Synthetic Python 3.12.16 benchmark (39.78 MiB single `GEO_OPT` log;
+    96.79 MiB four-file discovery directory):
+    - `parse_output`: `24.116 s` / `105.04 MiB` peak -> `1.909 s` / `0.86 MiB` peak
+    - `parse_output` + `quality_report`: `24.153 s` / `105.03 MiB` -> `1.883 s` / `0.84 MiB`
+    - `match_trajectory`: `24.691 s` / `105.02 MiB` -> `2.123 s` / `0.84 MiB`
+    - `discover`: `0.532 s` / `75.10 MiB` -> `0.106 s` / `0.32 MiB`
+    - `resolve_output`: `0.522 s` / `75.10 MiB` -> `0.087 s` / `0.32 MiB`
+- **ROB-1 unsupported-hard-link diagnostics (`io.py`, `inputgen.py`):**
+  Added `io.unsupported_hard_link_error` for `EOPNOTSUPP`, `ENOTSUP`,
+  `ENOSYS`, `EPERM`, `EXDEV`, and `EMLINK` from `os.link` in `staged_files`
+  and `write_input`, raising a clear `KitError` (CLI exit `2`, original
+  `OSError` chained as `__cause__`) with ownership-aware rollback and temp
+  cleanup, without falling back to direct copy or overwrite.
+- **Operational closeout guides:** Added a read-only third-party MCP host smoke
+  checklist to [Agent MCP contract](agent-mcp-contract.md) and an incremental
+  anonymized real-fixture intake matrix to
+  [fixture provenance](../tests/fixtures/README.md).
+- **Next stage:** Track 2 (`0.6.0` candidate: incremental **ARC-3** generator
+  decoupling and **AGENT-2** read-only expansion plus preview/protected
+  publication), while continuing incremental real-fixture intake and
+  third-party MCP host smoke checks as opportunities arise.
+
+### Recorded 0.5.5 closeout checks (Linux)
+
+- Python 3.12.16 full environment (Matplotlib and Rich, without `mcp`): **879**
+  unit tests run, **875** passed and **4** optional MCP tests skipped (exit
+  `0`); `compileall` with a temporary `PYTHONPYCACHEPREFIX`,
+  `cp2kkit --version` (`cp2kkit 0.5.5`), `cp2kkit-mcp --version`
+  (`cp2kkit-mcp 0.5.5 (tool-contract 1.0.0)`), and
+  `scripts/check_packaging.py --metadata-only --json` passed.
+- Python 3.14.10 core-only environment (no Matplotlib, Rich, or `mcp`): **879**
+  unit tests run, **869** passed and **10** skipped (**6** optional Matplotlib
+  + **4** optional MCP, exit `0`); `compileall` with a temporary
+  `PYTHONPYCACHEPREFIX`, `cp2kkit --version` (`cp2kkit 0.5.5`), and
+  `cp2kkit-mcp --version` (`cp2kkit-mcp 0.5.5 (tool-contract 1.0.0)`) passed.
+- Offline packaging (`scripts/check_packaging.py --run-sdist-tests --json`,
+  Python 3.14.10): passed (exit `0`). Built `cp2kkit-0.5.5.tar.gz` (**213**
+  members) and `cp2kkit-0.5.5-py3-none-any.whl` (**61** members), passed
+  extracted-sdist `unittest`, and passed all **11** isolated clean-venv smoke
+  checks (`pip`).
+- Maintained-text checks (`tests.test_project_text`) and `git diff --check`
+  passed (zero literal CJK, zero broken local Markdown links).
+- **Not locally verified in this closeout:** Python `3.10`/`3.11`/`3.13`
+  interpreters, optional `mcp` live protocol tests (no `mcp` installed in the
+  two local check environments), Ruff/mypy execution, third-party MCP hosts,
+  real CP2K or external Shermo execution, and PyPI publication.
+
+## Previous baseline: 0.5.4
 
 **AGENT-1** is implemented as an optional read-only local stdio MCP adapter
 (`cp2kkit-mcp --workspace /canonical/absolute/path`, optional extra
@@ -38,8 +111,16 @@ dependencies, CLI subcommands, TUI menu numbering (`1–7`), and exit codes
   boundaries, redacted projections, fixed resource/wire budgets, strict UTF-8
   stdio framing, and a single-flight isolated worker reaped on timeout,
   cancellation, or EOF. Missing `mcp` exits `6`.
-- Follow-up tracks remain unassigned unless scheduled: native-format evidence
-  expansion, **PERF-1**, **AGENT-2**, and **AGENT-3**.
+- Follow-up tracks remain unassigned unless scheduled; see the updated
+  [post-0.5.4 roadmap](roadmap.md#active-priorities-and-post-054-planning)
+  organized around a self-contained CP2K workflow toolkit: Track 1 (`0.5.5`
+  hardening, CP2K `2026.2` `6E13.5E3` CUBE parsing audit, native evidence
+  matrix, and **PERF-1**), Track 2 (`0.6.0` **ARC-3** and **AGENT-2**), and
+  Track 3 (**Multiwfn `2026.12.24`**-referenced input/post-processing waves
+  covering `0.6.1` SCF/populations/built-in thermochemistry, `0.6.2`
+  electronic structure & surface/electrochemistry, `0.6.3` built-in periodic
+  Bader/REPEAT/CUBE slices, `0.6.4` CI-NEB/Dimer, and `0.7.x` TDDFT/MD/
+  convergence protocols, retaining historical `2026.10.1` provenance in place).
 
 ### Recorded 0.5.4 closeout checks (Linux)
 

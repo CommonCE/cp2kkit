@@ -42,7 +42,8 @@ POTENTIAL_REFERENCE_WARNING = (
     "Periodic potential zero is reference-dependent; no vacuum alignment or work function is established.")
 MAX_LINE_BYTES = 1024 * 1024
 # CP2K v2026.2 realspace_grid_cube.F uses (6E13.5E3), without delimiters.
-CP2K_VALUE_FIELD = re.compile(r"[ +\-]\d\.\d{5}[EeDd][+\-]\d{3}")
+# Standard Fortran Ew.dEe allows processor-optional leading zero when w=d+e+5.
+CP2K_VALUE_FIELD = re.compile(r"(?:[ +\-]\d\.\d{5}| [ +\-]\.\d{5})[EeDd][+\-]\d{3}")
 CP2K_TITLES = {"ELECTRON DENSITY": "electron-density", "SPIN DENSITY": "spin-density",
                "SUM OF ALPHA AND BETA DENSITY": "electron-density",
                "TOTAL ELECTRON DENSITY": "electron-density", "TOTAL SPIN DENSITY": "spin-density"}
@@ -341,24 +342,31 @@ class CubeReader:
                 if not found or found.groups() != ("X", "Y", "Z"):
                     raise ParseError("Only X-outer/Y-middle/Z-inner CUBE traversal is supported")
 
+    def _parse_value_line(self, line):
+        tokens = line.split()
+        try:
+            return [number(token, f"scalar at line {self.line_no}") for token in tokens]
+        except ParseError:
+            # A negative E13.5E3 field can abut the preceding exponent. Do
+            # not split arbitrary sign-adjacent numbers or recover garbage.
+            # Preserve leading spaces (positive fields start with space) and
+            # trim only trailing ASCII spaces from fixed-width records.
+            stripped = line.rstrip(" ")
+            if self.dialect != "cp2k" or not stripped or len(stripped) % 13 != 0:
+                raise
+            fields = [stripped[i:i+13] for i in range(0, len(stripped), 13)]
+            if (not 1 <= len(fields) <= 6
+                    or any(CP2K_VALUE_FIELD.fullmatch(field) is None for field in fields)):
+                raise
+            return [number(field.strip(), f"CP2K scalar at line {self.line_no}") for field in fields]
+
     def values(self):
         if self.started:
             raise KitError("CUBE values are a one-shot stream")
         self.started = True
         count = 0
         while (line := self._line(required=False)) is not None:
-            tokens = line.split()
-            try:
-                values = [number(token, f"scalar at line {self.line_no}") for token in tokens]
-            except ParseError:
-                # A negative E13.5E3 field can abut the preceding exponent. Do
-                # not split arbitrary sign-adjacent numbers or recover garbage.
-                fields = [line[i:i+13] for i in range(0, len(line), 13)]
-                if (self.dialect != 'cp2k' or not 1 <= len(fields) <= 6
-                        or any(CP2K_VALUE_FIELD.fullmatch(field) is None for field in fields)):
-                    raise
-                values = [number(field.strip(), f"CP2K scalar at line {self.line_no}") for field in fields]
-            for value in values:
+            for value in self._parse_value_line(line):
                 if count >= self.expected_count:
                     raise ParseError(f"Extra CUBE data at line {self.line_no}: {self.path}")
                 count += 1

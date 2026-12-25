@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import __version__
 from .errors import KitError, OutputExists
-from .io import json_text, new_file, read_text
+from .io import json_text, new_file, read_text, unsupported_hard_link_error
 from .models import SCHEMA_VERSION
 from .structure import Structure, check_cell
 from .spin_settings import atomic_kinds, validate_requests
@@ -832,6 +832,11 @@ def write_input(structure, settings, output):
                     os.link(temporary, output)  # Exclusive for new names, including non-.inp.
                 except FileExistsError as exc:
                     raise OutputExists(f'Output appeared during publication; retry: {output}') from exc
+                except OSError as exc:
+                    translated = unsupported_hard_link_error(output, exc)
+                    if translated is not None:
+                        raise translated from exc
+                    raise
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

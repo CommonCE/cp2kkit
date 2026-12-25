@@ -8,6 +8,48 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.5
+
+- Harden CP2K `(6E13.5E3)` fixed-width scalar CUBE parsing in `src/cp2kkit/cube.py`
+  (`CubeReader._parse_value_line` and `CP2K_VALUE_FIELD`): trim trailing ASCII
+  spaces on fixed-width lines while preserving leading spaces for positive
+  fields, accept standard Fortran processor-optional leading-zero omission
+  (` -.12345E+001` / `  .12345E+001`) within exact 13-character fields, and keep
+  strict validation for grid counts, finite values, overflow exponents,
+  asterisks, >6 fields, and non-CP2K dialects. Add end-to-end adjacent-negative
+  CP2K CUBE regressions across `cube-check`, `cube-diff`, `cube-planar`,
+  `cube-mo`, and `cube-esp`.
+- Complete **PERF-1** streaming log discovery and output parsing:
+  - Add `io.TextLineStream` / `io.stream_text_lines` for bounded-memory strict
+    UTF-8 line/block streaming with `str.splitlines()` boundary parity and exact
+    full-byte SHA-256 provenance, while retaining `io.read_text` and
+    `io.decode_utf8_with_provenance` for full-text consumers.
+  - Stream directory discovery (`discovery.py`), CP2K output parsing
+    (`parser.py`, with lazy `Evidence` construction and lossless fast-path
+    filtering), trajectory atom-count observation (`trajectory.py`), and
+    single-point thermochemistry metadata inspection (`thermochemistry.py`).
+    Preserve full-byte SHA-256, strict UTF-8, line numbers, segmentation,
+    malformed/truncated diagnostics, full-file multi-project scanning, and
+    shared-logic parity with `agent.py` / `agent_workspace.py`.
+  - Synthetic Python 3.12.16 benchmarks on a 39.78 MiB single `GEO_OPT` log
+    and a 96.79 MiB four-file discovery directory reduced peak traced memory
+    from 105.04 MiB to 0.86 MiB (`parse_output`, 24.116 s -> 1.909 s) and
+    75.10 MiB to 0.32 MiB (`discover`, 0.532 s -> 0.106 s).
+- Complete **ROB-1** unsupported-hard-link diagnostics: add
+  `io.unsupported_hard_link_error` and wire it into `io.staged_files` and
+  `inputgen.write_input` so filesystems returning `EOPNOTSUPP`, `ENOTSUP`,
+  `ENOSYS`, `EPERM`, `EXDEV`, or `EMLINK` from `os.link` report a clear
+  `KitError` (CLI exit `2`, preserving the underlying `OSError` cause) with
+  ownership-aware rollback and temporary-file cleanup, without silently falling
+  back to direct copy or overwrite.
+- Add a read-only third-party MCP host smoke checklist to
+  `docs/agent-mcp-contract.md` and an incremental anonymized real-fixture intake
+  matrix to `tests/fixtures/README.md`.
+- Keep exchange schema `0.1.0`, MCP tool contract `1.0.0`, core pure-Python
+  stdlib dependencies, CLI exit codes (`0/2/3/4/5/6/7`), and TUI main-menu
+  numbering (`1–7`) unchanged. This release does not execute CP2K or Shermo,
+  certify third-party MCP hosts, or establish native CP2K validation.
+
 ## 0.5.4
 
 - Complete **AGENT-1**: add an optional read-only local stdio MCP server

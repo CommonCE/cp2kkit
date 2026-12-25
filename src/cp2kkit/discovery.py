@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import AmbiguousProject, KitError
-from .io import read_text
+from .io import stream_text_lines
 from .output_records import CP2K_MARKER, PROJECT
 
 _LOG = logging.getLogger(__name__)
@@ -19,16 +19,29 @@ class OutputClassification:
     from_fallback_stem: bool = False
 
 
+def _classify_blocks(blocks, *, fallback_stem):
+    """Classify complete-line UTF-8 text blocks, scanning to EOF for all project names."""
+    is_cp2k = False
+    names = set()
+    for block in blocks:
+        if "|" not in block:
+            continue
+        if not is_cp2k and CP2K_MARKER.search(block):
+            is_cp2k = True
+        names.update(PROJECT.findall(block))
+    if not is_cp2k:
+        return OutputClassification(False, None, ())
+    ordered = tuple(sorted(names))
+    if len(ordered) > 1:
+        return OutputClassification(True, None, ordered)
+    if ordered:
+        return OutputClassification(True, ordered[0], ordered)
+    return OutputClassification(True, fallback_stem, (), from_fallback_stem=True)
+
+
 def classify_output_text(text, *, fallback_stem):
     """Classify decoded text for CP2K discovery without re-reading from disk."""
-    if not CP2K_MARKER.search(text):
-        return OutputClassification(False, None, ())
-    names = tuple(sorted(set(PROJECT.findall(text))))
-    if len(names) > 1:
-        return OutputClassification(True, None, names)
-    if names:
-        return OutputClassification(True, names[0], names)
-    return OutputClassification(True, fallback_stem, (), from_fallback_stem=True)
+    return _classify_blocks((text,), fallback_stem=fallback_stem)
 
 
 @dataclass(frozen=True)
@@ -50,13 +63,15 @@ def _output_groups(directory, *, skip_unreadable=False):
         if path.suffix.lower() not in OUTPUT_SUFFIXES or not path.is_file():
             continue
         try:
-            text, _ = read_text(path)
+            classified = _classify_blocks(
+                stream_text_lines(path, compute_hash=False).iter_blocks(),
+                fallback_stem=path.stem,
+            )
         except KitError as exc:
             if not skip_unreadable:
                 raise
             _LOG.warning("Skipping directory candidate during explicit project selection: %s", exc)
             continue
-        classified = classify_output_text(text, fallback_stem=path.stem)
         if not classified.is_cp2k:
             continue
         if len(classified.project_names) > 1:

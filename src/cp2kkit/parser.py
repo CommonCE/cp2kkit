@@ -3,7 +3,7 @@ import math
 import re
 
 from .errors import ParseError
-from .io import read_text
+from .io import read_text, stream_text_lines
 from .models import (OPTIMIZATION_CRITERIA, ConvergenceCriterion, Energy, Evidence,
                      OptimizationStep, Quantity, Run, SCHEMA_VERSION, Segment)
 from .output_records import CP2K_MARKER, PROGRAM_ENDED, PROGRAM_STARTED, PROJECT, diagnostic_kind
@@ -13,9 +13,12 @@ NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
 # Both explicit unit labels denote hartree; retain complete-token boundaries.
 # Whitespace-delimited annotations are allowed, but adjacent garbage is not.
 ENERGY = re.compile(r"ENERGY\|\s+Total FORCE_EVAL\s+\([^)]*\)\s+energy\s+\[(?:a\.u\.|hartree)\]\s*[:=]?\s*(" + NUMBER + r")(?=\s|$)", re.I)
+_ENERGY_HEADER = re.compile(r"ENERGY\|\s+Total FORCE_EVAL", re.I)
 STEP = re.compile(r"(?:OPTIMIZATION STEP\s*:|MD\|\s+Step number)\s*(\d+)", re.I)
 SCF_OK = re.compile(r"SCF run converged in\s+(\d+)\s+steps", re.I)
 SCF_FAIL = re.compile(r"SCF run NOT converged|SCF run did not converge|SCF NOT converged", re.I)
+_GEOM_FAIL = re.compile(r"MAXIMUM NUMBER OF OPTIMIZATION STEPS|GEOMETRY OPTIMIZATION.*(?:NOT CONVERGED|FAILED)", re.I)
+_TEXT_EVENT = re.compile(r"SCF|OPTIMIZATION", re.I)
 VERSION = re.compile(r"CP2K\|\s+version string:\s*(.+)", re.I)
 RUN_TYPE = re.compile(r"GLOBAL\|\s+Run type\s+(\S+)", re.I)
 WALL_LABEL = re.compile(r"\b(?:Total wall time|WALL TIME)\s*\[s\]", re.I)
@@ -75,10 +78,16 @@ _OPT_RECORDS = (
 
 
 def _optimization_record(line):
-    for pattern, labels in _OPT_RECORDS:
-        match = pattern.match(line)
+    has_pipe = "|" in line
+    has_eq = "=" in line
+    if has_pipe:
+        match = _OPT_RECORDS[0][0].match(line)
         if match:
-            return (*labels[" ".join(match[1].lower().split())], match[2].strip())
+            return (*_OPT_RECORDS[0][1][" ".join(match[1].lower().split())], match[2].strip())
+    if has_eq:
+        match = _OPT_RECORDS[1][0].match(line)
+        if match:
+            return (*_OPT_RECORDS[1][1][" ".join(match[1].lower().split())], match[2].strip())
     return None
 
 
@@ -133,10 +142,8 @@ def _finalize_optimization(segment):
         segment.last_optimization_step = segment.optimization_steps[-1]
 
 
-def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
-    lines = text.splitlines()
-    if not CP2K_MARKER.search(text) and not any(PROGRAM_STARTED.fullmatch(line) for line in lines):
-        raise ParseError(f"No recognizable CP2K output markers: {display_path or provenance['path']}")
+def _parse_output_lines(lines, source_path, *, display_path=None, line_observer=None):
+    has_marker = False
     segments = []
     ranges = []
     current = None
@@ -179,15 +186,46 @@ def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
         warnings.append(f"Step reset at line {line_no}: new segment, no inferred restart continuity")
 
     for line_no, line in enumerate(lines, 1):
-        evidence = Evidence(provenance["path"], line_no, line)
+        has_pipe = "|" in line
+        if (not has_pipe and "=" not in line and ":" not in line
+                and "[" not in line and "*" not in line
+                and "PROGRAM " not in line and _TEXT_EVENT.search(line) is None):
+            if current is None:
+                begin(line_no)
+            if not current.completed:
+                ranges[-1][1] = line_no
+                if line_observer is not None:
+                    line_observer(current.id, line_no, line)
+            continue
+
+        evidence = None
+
+        def ev():
+            nonlocal evidence
+            if evidence is None:
+                evidence = Evidence(source_path, line_no, line)
+            return evidence
+
+        if not has_marker:
+            if (has_pipe and CP2K_MARKER.match(line)) or ("PROGRAM " in line and PROGRAM_STARTED.fullmatch(line)):
+                has_marker = True
+
         was_completed = current is not None and current.completed
         opt_record = _optimization_record(line)
-        if was_completed and (opt_record or VERSION.search(line) or RUN_TYPE.search(line)
-                or STEP.search(line) or SCF_OK.search(line) or SCF_FAIL.search(line)
-                or SETTING.match(line) or re.search(r"ENERGY\|\s+Total FORCE_EVAL", line, re.I)):
+        version_match = VERSION.search(line) if has_pipe else None
+        run_type_match = RUN_TYPE.search(line) if has_pipe else None
+        setting_match = SETTING.match(line) if has_pipe else None
+        energy_header = _ENERGY_HEADER.search(line) if has_pipe else None
+        step_match = STEP.search(line) if (":" in line or has_pipe) else None
+        scf_ok_match = SCF_OK.search(line)
+        scf_fail_match = None if scf_ok_match else SCF_FAIL.search(line)
+
+        if was_completed and (opt_record or version_match or run_type_match
+                or step_match or scf_ok_match or scf_fail_match
+                or setting_match or energy_header):
             begin(line_no)
             was_completed = False
-        if PROGRAM_STARTED.fullmatch(line):
+        if "PROGRAM " in line and PROGRAM_STARTED.fullmatch(line):
             if current is None:
                 begin(line_no, True)
                 was_completed = False
@@ -196,57 +234,54 @@ def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
                 was_completed = False
             else:
                 current.started = True
-            current.evidence.append(evidence)
+            current.evidence.append(ev())
         if current is None:
             begin(line_no)
             was_completed = False
-        match = VERSION.search(line)
-        if match:
-            new_version = match[1].strip()
+        if version_match:
+            new_version = version_match[1].strip()
             if version and version != new_version:
                 warnings.append("Concatenated output contains different CP2K versions")
             version = new_version
-            current.settings["software_version"] = {"value": version, "source": evidence.__dict__}
-        match = PROJECT.search(line)
-        if match:
-            new_project = match[1]
-            if project and project != new_project:
-                warnings.append("Concatenated output contains different project names")
-            project = new_project
-        match = RUN_TYPE.search(line)
-        if match:
-            current.run_type = match[1].upper()
-            current.evidence.append(evidence)
-        match = SETTING.match(line)
-        if match:
-            key = match[1] + "|" + match[2].strip()
+            current.settings["software_version"] = {"value": version, "source": ev().__dict__}
+        if has_pipe:
+            match = PROJECT.match(line)
+            if match:
+                new_project = match[1]
+                if project and project != new_project:
+                    warnings.append("Concatenated output contains different project names")
+                project = new_project
+        if run_type_match:
+            current.run_type = run_type_match[1].upper()
+            current.evidence.append(ev())
+        if setting_match:
+            key = setting_match[1] + "|" + setting_match[2].strip()
             explicit_unit = re.search(r"\[([^\]]+)\]", key)
-            record = {"value": match[3].strip(),
+            record = {"value": setting_match[3].strip(),
                       "unit": explicit_unit[1] if explicit_unit else None,
-                      "source": evidence.__dict__}
+                      "source": ev().__dict__}
             current.settings[key] = record
             current.settings_records.append({"key": key, **record})
-        match = STEP.search(line)
-        if match:
-            new_step = int(match[1])
-            is_opt_banner = match[0].upper().startswith("OPTIMIZATION")
+        if step_match:
+            new_step = int(step_match[1])
+            is_opt_banner = step_match[0].upper().startswith("OPTIMIZATION")
             if (current.completed or (step is not None and new_step <= step)
                     or (is_opt_banner and last_opt_step is not None and new_step <= last_opt_step)):
                 reset(line_no)
                 was_completed = False
             if is_opt_banner:
-                begin_opt(new_step, evidence)
+                begin_opt(new_step, ev())
             step = new_step
-            step_source = evidence
+            step_source = ev()
             pending_scf = None
             scf_evidence = []
             current.scf_converged = None
         if opt_record:
             name, member, unit, token = opt_record
-            value = _optimization_value(member, token, evidence)
+            value = _optimization_value(member, token, ev())
             if value is None:
-                current.unparsed_optimization_records.append(evidence)
-                warnings.append(f"Unsupported or malformed optimization record at {evidence.path}:line {line_no}")
+                current.unparsed_optimization_records.append(ev())
+                warnings.append(f"Unsupported or malformed optimization record at {source_path}:line {line_no}")
             if member == "step":
                 if value is None:
                     # Do not attach records from an unidentifiable block to a
@@ -257,77 +292,81 @@ def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
                     if last_opt_step is not None and value <= last_opt_step and not confirms_banner:
                         reset(line_no)
                     if opt is None or opt.step != value:
-                        begin_opt(value, evidence)
+                        begin_opt(value, ev())
                     # A banner and its first OPT| step label describe one step.
                     # Do not change the legacy FORCE_EVAL step / SCF association.
                     opt_number_seen = True
             else:
                 if opt is None:
                     begin_opt(None, None)
-                _record_optimization_value(opt, name, member, unit, value, evidence)
-        match = SCF_OK.search(line)
-        if match:
+                _record_optimization_value(opt, name, member, unit, value, ev())
+        if scf_ok_match:
             current.scf_converged = pending_scf = True
-            current.scf_iterations.append(Quantity(int(match[1]), "iteration", evidence))
-            current.evidence.append(evidence)
-            scf_evidence.append(evidence)
-        elif SCF_FAIL.search(line):
+            current.scf_iterations.append(Quantity(int(scf_ok_match[1]), "iteration", ev()))
+            current.evidence.append(ev())
+            scf_evidence.append(ev())
+        elif scf_fail_match:
             current.scf_converged = pending_scf = False
-            current.evidence.append(evidence)
-            scf_evidence.append(evidence)
+            current.evidence.append(ev())
+            scf_evidence.append(ev())
         if "GEOMETRY OPTIMIZATION COMPLETED" in line:
             if current.geometry_converged is not False:
                 current.geometry_converged = True
-            current.evidence.append(evidence)
-        if re.search(r"MAXIMUM NUMBER OF OPTIMIZATION STEPS|GEOMETRY OPTIMIZATION.*(?:NOT CONVERGED|FAILED)", line, re.I):
+            current.evidence.append(ev())
+        if _GEOM_FAIL.search(line):
             current.geometry_converged = False
-            current.evidence.append(evidence)
-        match = ENERGY.search(line)
-        if match:
-            quantity = Quantity(number(match[1], evidence), "hartree", evidence)
-            energy = Energy(
-                current.id, len(current.energies) + 1, step, quantity, pending_scf,
-                step_source=step_source,
-                scf_source=scf_evidence[0] if len(scf_evidence) == 1 else None,
-                scf_evidence=list(scf_evidence),
-                scf_association=("preceding_summary" if len(scf_evidence) == 1 else
-                                 "ambiguous" if scf_evidence else "unknown"))
-            current.energies.append(energy)
-            current.last_observed_energy = energy
-            current.final_energy = quantity
-            current.scf_converged = pending_scf
-            pending_scf = None
-            scf_evidence = []
-        elif re.search(r"ENERGY\|\s+Total FORCE_EVAL", line, re.I):
-            current.unparsed_energy_records.append(evidence)
-            current.unparsed_energy_context.append({
-                "segment": current.id, "step": step,
-                "step_source": None if step_source is None else step_source.__dict__,
-                "source": evidence.__dict__,
-                "scf_evidence": [item.__dict__ for item in scf_evidence],
-                "reason": "unsupported_or_malformed"})
-            warnings.append(f"Unsupported or malformed energy record at line {line_no}")
-            # A damaged observation consumes its summaries too; never transfer
-            # their convergence to a later, unrelated energy record.
-            pending_scf = None
-            scf_evidence = []
-        if WALL_LABEL.search(line):
+            current.evidence.append(ev())
+        if energy_header:
+            match = ENERGY.search(line)
+            if match:
+                quantity = Quantity(number(match[1], ev()), "hartree", ev())
+                energy = Energy(
+                    current.id, len(current.energies) + 1, step, quantity, pending_scf,
+                    step_source=step_source,
+                    scf_source=scf_evidence[0] if len(scf_evidence) == 1 else None,
+                    scf_evidence=list(scf_evidence),
+                    scf_association=("preceding_summary" if len(scf_evidence) == 1 else
+                                     "ambiguous" if scf_evidence else "unknown"))
+                current.energies.append(energy)
+                current.last_observed_energy = energy
+                current.final_energy = quantity
+                current.scf_converged = pending_scf
+                pending_scf = None
+                scf_evidence = []
+            else:
+                current.unparsed_energy_records.append(ev())
+                current.unparsed_energy_context.append({
+                    "segment": current.id, "step": step,
+                    "step_source": None if step_source is None else step_source.__dict__,
+                    "source": ev().__dict__,
+                    "scf_evidence": [item.__dict__ for item in scf_evidence],
+                    "reason": "unsupported_or_malformed"})
+                warnings.append(f"Unsupported or malformed energy record at line {line_no}")
+                # A damaged observation consumes its summaries too; never transfer
+                # their convergence to a later, unrelated energy record.
+                pending_scf = None
+                scf_evidence = []
+        if "[" in line and WALL_LABEL.search(line):
             current.wall_time = None
             match = WALL.search(line)
             if match:
                 try:
-                    current.wall_time = Quantity(number(match[1], evidence), "s", evidence)
+                    current.wall_time = Quantity(number(match[1], ev()), "s", ev())
                 except ParseError as exc:
                     warnings.append(f"Invalid wall-time record at line {line_no}: {exc}")
             else:
                 warnings.append(f"Malformed wall-time record at line {line_no}")
         if diagnostic_kind(line) is not None:
-            current.diagnostics.append(evidence)
-        if PROGRAM_ENDED.fullmatch(line):
+            current.diagnostics.append(ev())
+        if "PROGRAM " in line and PROGRAM_ENDED.fullmatch(line):
             current.completed = True
-            current.evidence.append(evidence)
+            current.evidence.append(ev())
         if not was_completed:
             ranges[-1][1] = line_no
+            if line_observer is not None:
+                line_observer(current.id, line_no, line)
+    if not has_marker:
+        raise ParseError(f"No recognizable CP2K output markers: {display_path or source_path}")
     for segment in segments:
         _finalize_optimization(segment)
         segment.normalized_settings = normalize_settings(segment.settings_records)
@@ -340,9 +379,16 @@ def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
         warnings.append("CP2K version not found; compatibility cannot be established")
     if any(not segment.completed for segment in segments):
         warnings.append("At least one segment lacks PROGRAM ENDED AT (partial/aborted/unknown)")
-    run = Run(SCHEMA_VERSION, "CP2K", version, project, provenance, segments,
+    run = Run(SCHEMA_VERSION, "CP2K", version, project, {"path": source_path}, segments,
               parser_warnings=warnings)
-    return run, lines, tuple(tuple(span) for span in ranges)
+    return run, tuple(tuple(span) for span in ranges)
+
+
+def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
+    lines = text.splitlines()
+    run, ranges = _parse_output_lines(lines, provenance["path"], display_path=display_path)
+    run.source = provenance
+    return run, lines, ranges
 
 
 def _parse_output_with_ranges(path):
@@ -350,9 +396,18 @@ def _parse_output_with_ranges(path):
     return _parse_output_text_with_ranges(text, provenance, display_path=path)
 
 
+def _parse_output_stream(path, *, line_observer=None):
+    stream = stream_text_lines(path)
+    run, _ = _parse_output_lines(stream, stream.resolved_path, display_path=path, line_observer=line_observer)
+    run.source = stream.provenance
+    return run
+
+
 def parse_output_text(text, provenance):
-    return _parse_output_text_with_ranges(text, provenance)[0]
+    run, _ = _parse_output_lines(text.splitlines(), provenance["path"])
+    run.source = provenance
+    return run
 
 
 def parse_output(path):
-    return _parse_output_with_ranges(path)[0]
+    return _parse_output_stream(path)

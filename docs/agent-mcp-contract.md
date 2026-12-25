@@ -1,10 +1,10 @@
-# Agent read-only MCP contract (AGENT-1, software 0.5.4)
+# Agent read-only MCP contract (AGENT-1, software 0.5.4+)
 
 This document defines the public tool, error, safety, and transport contract for
 the optional local stdio Model Context Protocol (MCP) adapter introduced in
-cp2kkit `0.5.4`.
+cp2kkit `0.5.4` (unchanged in `0.5.5`).
 
-- **Toolkit software version:** `0.5.4`
+- **Toolkit software version:** `0.5.5` (introduced in `0.5.4`)
 - **Tool contract version:** `1.0.0` (independent of software and exchange schema versions)
 - **Interchange schema:** `0.1.0` (unchanged; MCP tool payloads are bounded tool
   projections and do not masquerade as full `schema_version: 0.1.0` exports)
@@ -97,9 +97,9 @@ Every tool response returns its authoritative JSON object in MCP
 ### Envelopes
 
 - **Success (`isError: false`):**
-  `{"tool_contract_version": "1.0.0", "toolkit_version": "0.5.4", "ok": true, "data": ...}`
+  `{"tool_contract_version": "1.0.0", "toolkit_version": "0.5.5", "ok": true, "data": ...}`
 - **Tool execution error (`isError: true`):**
-  `{"tool_contract_version": "1.0.0", "toolkit_version": "0.5.4", "ok": false, "error": {"code": "...", "message": "...", "details": {...}}}`
+  `{"tool_contract_version": "1.0.0", "toolkit_version": "0.5.5", "ok": false, "error": {"code": "...", "message": "...", "details": {...}}}`
 
 ### Tools
 
@@ -204,3 +204,35 @@ As on any POSIX system, a process blocked in uninterruptible kernel I/O
   They do **not** certify unverified third-party MCP hosts, native CP2K
   execution, or downstream workflow adapters. See [public contracts](contracts.md)
   and [observation contract](geo-opt-contract.md).
+
+## 7. Read-only third-party MCP host smoke checklist
+
+Use this manual checklist when verifying `cp2kkit-mcp` inside a real local MCP
+host (for example a CLI or IDE MCP client on Linux). Point `--workspace` only at
+a dedicated disposable or read-only calculation directory, never `$HOME` or a
+shared cluster root, and never run CP2K or Shermo as part of host verification.
+
+1. **Launch configuration (local stdio):**
+   Configure the host to run `cp2kkit-mcp --workspace /canonical/absolute/path/to/workspace`
+   (or `python -B -m cp2kkit.mcp_server --workspace /canonical/absolute/path/to/workspace`
+   with `PYTHONDONTWRITEBYTECODE=1` from a checkout). Confirm `cp2kkit-mcp --version`
+   matches the installed environment first.
+2. **Handshake and tool discovery:**
+   Confirm the host completes `initialize` and `tools/list`, sees exactly three
+   read-only tools (`cp2kkit_discover`, `cp2kkit_parse_output`,
+   `cp2kkit_assess_quality`), and receives zero non-JSON lines on stdout.
+3. **Happy-path read-only calls:**
+   Call `cp2kkit_discover` on `"."`, then `cp2kkit_parse_output` and
+   `cp2kkit_assess_quality` on one explicit `.out`/`.log` file. Verify
+   `structuredContent.ok == true`, matching `source.sha256` across calls, and
+   workspace-relative paths only.
+4. **Scientific non-pass vs. tool error separation:**
+   Call `cp2kkit_assess_quality` on a truncated or unconverged output and verify
+   it returns `isError: false` with `ok: true` and `data.status == "not_passed"`.
+   Call `cp2kkit_parse_output` with `"../outside.out"` and verify it returns
+   `isError: true` with `error.code == "path_denied"` and no host path leakage.
+5. **Non-destructive check and record keeping:**
+   Verify workspace files remain byte-identical after the session. Keep
+   machine-specific host logs in Git-ignored `/local-notes/` or outside the
+   repository; record only sanitized host name, version, negotiated protocol
+   version, and tested cases if updating maintained documentation.

@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections import defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from .constraints import resolve_atom_indices
 from .errors import AmbiguousProject, KitError, ParseError
 from .io import read_text
 from .models import SCHEMA_VERSION, Evidence, Quantity
-from .parser import NUMBER, _parse_output_with_ranges, number
+from .parser import NUMBER, _parse_output_stream, number
 from .quality import quality_report
 from .structure import read_xyz
 from .vibration_results import NATIVE_PERIODICITY_VALUE, PERIODICITY_LINE, parse_vibration
@@ -265,9 +266,8 @@ def _parse_energy_metadata(remainder, ev, segment_index, label):
                        f'record at line {ev.line}: {exc}') from exc
 
 
-def _inspect_single_point_segment(lines, span, source_path, segment_index, energy_value):
+def _inspect_single_point_segment(observed_lines, source_path, segment_index, energy_value):
     """Inspect only the selected single-point segment for smearing, atom count and periodicity."""
-    start_line, end_line = span
     entropic_records = []
     smearing_records = []
     extrapolated_t0_records = []
@@ -275,8 +275,7 @@ def _inspect_single_point_segment(lines, span, source_path, segment_index, energ
     atom_counts = []
     periodicities = []
 
-    for line_no in range(start_line, end_line + 1):
-        raw_line = lines[line_no - 1]
+    for line_no, raw_line in observed_lines:
         stripped = raw_line.strip()
         ev = Evidence(source_path, line_no, raw_line)
 
@@ -391,7 +390,20 @@ def _inspect_single_point_segment(lines, span, source_path, segment_index, energ
 
 def _select_single_point(path, selector, multiplicity, vibration_charge, *,
                          expected_atom_count, vibration_periodicity, xyz_periodicity, thermo_model):
-    run, lines, ranges = _parse_output_with_ranges(path)
+    observed = defaultdict(list)
+
+    def observe_single_point(seg_id, line_no, raw_line):
+        stripped = raw_line.strip()
+        if not stripped or stripped[0] not in '-EeSsTtPC':
+            return
+        if (ENTROPIC_ENERGY_LINE.fullmatch(stripped)
+                or SMEARING_CORRECTION_LINE.fullmatch(stripped)
+                or EXTRAPOLATED_ENERGY_LINE.fullmatch(stripped)
+                or ATOM_COUNT_LINE.fullmatch(stripped)
+                or PERIODICITY_LINE.fullmatch(stripped)):
+            observed[seg_id].append((line_no, raw_line))
+
+    run = _parse_output_stream(path, line_observer=observe_single_point)
     candidates = [(i, segment) for i, segment in enumerate(run.segments, 1)
                   if segment.run_type in {'ENERGY', 'ENERGY_FORCE'}
                   and (selector is None or i == selector)]
@@ -415,7 +427,7 @@ def _select_single_point(path, selector, multiplicity, vibration_charge, *,
     energy = segment.energies[0]
     (entropic, smearing_corr, extrapolated_t0, extrapolated_sigma0,
      atom_count, periodicity) = _inspect_single_point_segment(
-        lines, ranges[i - 1], run.source['path'], i, energy.quantity.value
+        observed[i - 1], run.source['path'], i, energy.quantity.value
     )
     if atom_count['status'] == 'parsed' and atom_count['value'] != expected_atom_count:
         raise KitError(f'Single-point segment {i} reports {atom_count["value"]} total atoms, '

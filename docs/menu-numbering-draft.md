@@ -340,7 +340,7 @@ QM/MM feature selects and interprets its region at 931.
 | 305 | NGRIDS override / restore automatic policy | Planned editable control; current emission is basis-derived |
 | 306 | GAPW split tolerances and atom-centered grids | Planned editable controls; currently omitted |
 | 310 | k-point mesh | Existing |
-| 311 | k-point offsets/symmetry and advanced sampling | Planned |
+| 311 | k-point offsets, symmetry (`SYMMETRY ON`) and advanced sampling | Planned |
 | 320 | SCF solver: OT/diagonalization and future methods | Existing subset |
 | 321 | Inner/diagonalization SCF step limit | Existing |
 | 322 | Outer SCF step limit | Existing |
@@ -348,9 +348,9 @@ QM/MM feature selects and interprets its region at 931.
 | 324 | OT ALGORITHM | Existing |
 | 325 | OT MINIMIZER | Planned editable control; current value fixed |
 | 326 | OT PRECONDITIONER | Planned editable control; current value fixed |
-| 330 | Density-mixing method | Planned editable choice; current diag template is restricted |
-| 331 | Mixing coefficients/history parameters | Planned |
-| 340 | Smearing and electronic temperature | Existing; also affects physical occupations |
+| 330 | Density-mixing method (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`) | Planned editable choice; current diag template is restricted |
+| 331 | Mixing coefficients/history parameters (including `NEW_PULAY_MIXING` `QK`/`QKAPPA`/`QM`) | Planned |
+| 340 | Smearing method and electronic temperature/`SIGMA` | Existing Fermi-Dirac subset; planned expansion for Gaussian, Methfessel-Paxton and Marzari-Vanderbilt cold smearing; also affects physical occupations |
 | 341 | ADDED_MOS | Existing |
 | 342 | Advanced occupation settings | Planned |
 | 350 | Linear-scaling and other advanced SCF solvers | Planned |
@@ -398,7 +398,7 @@ controls live here; NEB/Dimer-specific settings live in category 800.
 | 523 | MOTION restart backup count | Planned editable control; currently fixed to 0 |
 | 524 | SCF initial guess / wavefunction restart reading | Planned; current suggestion is metadata only |
 | 525 | Full optimization/MD continuation settings | Planned; explicit inheritance/override policy required |
-| 530 | Molden output | Planned |
+| 530 | Wavefunction export for Multiwfn (Gamma `&MO_MOLDEN`, k-point `&MO_KP`) | Planned |
 | 540 | PRINT_LEVEL / log detail | Planned editable control |
 | 550 | Source/settings/validation summary | Existing read-only entrance |
 
@@ -425,10 +425,10 @@ not post-processing of existing results.
 | 610 | Native Hartree potential CUBE | Implemented 0.4.1; target 2026.2 GPW Gamma; opposite physical ESP sign, no conversion |
 | 611 | Electric-field output | Planned |
 | 612 | Work-function calculation preparation | Planned |
-| 620 | DOS | Planned |
-| 621 | PDOS | Planned |
-| 622 | Band-path calculations | Planned |
-| 630 | Atomic population-charge analysis settings | Planned |
+| 620 | DOS curve output (`&PRINT/&DOS`, `&CURVE`) | Planned |
+| 621 | PDOS output (`&PRINT/&DOS/&PDOS`, angular-momentum components) | Planned |
+| 622 | Band-path calculations (`&KPOINT_SET`) | Planned |
+| 630 | Atomic population-charge analysis settings (Mulliken/Löwdin/Hirshfeld/Voronoi/REPEAT; preserve explicit caveats for CP2K Hirshfeld-I and molecular RESP) | Planned |
 | 631 | Localized orbitals / Wannier-related settings | Planned |
 | 640 | Vibrational finite-difference DX [bohr] | Implemented 0.4.3; select VIBRATIONAL_ANALYSIS at -1 first; auto = explicit 0.01 bohr; isolated PBE GPW RKS/UKS OT/STRICT (none/D3/D3(BJ) since 0.4.6) or periodic XYZ partial-Hessian with 420 fixed atoms and OT/diag/smearing since 0.4.7 |
 | 641 | Finite-displacement / phonon input preparation | Planned |
@@ -556,14 +556,14 @@ capabilities by analogy; check actual CP2K implementation and supported targets.
 
 | ID | Function |
 |---:|---|
-| 901 | Implicit-solvation model |
-| 902 | Dielectric constant / solvent parameters |
+| 901 | Implicit-solvation model (`SCCS`: `ANDREUSSI` and 3D-periodic `SAA_ANDREUSSI`) |
+| 902 | Dielectric constant / solvent parameters (`RHO_MIN`, `RHO_MAX`, `R_SOLV`, `F0`) |
 | 903 | Cavity / non-electrostatic contributions |
 | 910 | External electric field |
 | 911 | Time-dependent external field |
 | 912 | External potential |
 | 920 | Surface-dipole and related corrections |
-| 921 | Additional charged/low-dimensional environment models |
+| 921 | Additional charged/low-dimensional/electrochemical models (including explicit-constraint GC-SCF `&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`, without silently overriding solver/smearing/PBC/SCCS) |
 | 930 | QM/MM coupling scheme |
 | 931 | QM-region selection / boundary treatment |
 | 932 | QM/MM electrostatic coupling |
