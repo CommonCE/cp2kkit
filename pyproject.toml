@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cp2kkit"
-version = "0.5.3"
+version = "0.5.4"
 description = "CP2K analysis and non-destructive input generation with explicit units and provenance"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,9 +34,11 @@ license-files = [
 plot = ["matplotlib>=3.7"]
 ui = ["rich>=13.7"]
 viewer = ["cp2kkit-viewer>=0.1.0"]
+mcp = ["mcp>=2.3.0,<3"]
 
 [project.scripts]
 cp2kkit = "cp2kkit.cli:main"
+cp2kkit-mcp = "cp2kkit.mcp_server:main"
 
 [project.urls]
 Repository = "https://github.com/CommonCE/cp2kkit"

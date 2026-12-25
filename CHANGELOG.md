@@ -8,6 +8,43 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.4
+
+- Complete **AGENT-1**: add an optional read-only local stdio MCP server
+  (`cp2kkit-mcp --workspace /canonical/absolute/path`, optional extra
+  `cp2kkit[mcp]` declaring `mcp>=2.3.0,<3`) with independent tool contract
+  version `1.0.0`. Missing `mcp` exits `6` with diagnostics on stderr and clean
+  stdout; the core package remains pure Python `>=3.10` with zero mandatory
+  runtime dependencies.
+- Expose three read-only tools over shared discovery, parsing, and quality
+  logic without duplicating scientific rules: `cp2kkit_discover`,
+  `cp2kkit_parse_output`, and `cp2kkit_assess_quality`. Publish strict
+  `inputSchema` and `outputSchema` (`oneOf` success/error envelopes) with
+  `structuredContent` and JSON `content` compatibility copies, redacted
+  allowlisted projections, stable tool error codes, and explicit separation of
+  legitimate scientific non-pass verdicts (`isError: false`, `ok: true`) from
+  tool execution errors (`isError: true`) and JSON-RPC protocol errors.
+- Add `src/cp2kkit/agent_workspace.py`, `src/cp2kkit/agent.py`,
+  `src/cp2kkit/_agent_worker.py`, and `src/cp2kkit/mcp_server.py`, plus shared
+  internal helpers (`io.decode_utf8_with_provenance`,
+  `discovery.classify_output_text`, `parser.parse_output_text`, and optional
+  structured `AmbiguousProject.candidates` / `ParseError.line` attributes).
+  Enforce Linux `dir_fd` + `O_NOFOLLOW` workspace pinning (refusing symlinks,
+  non-regular files, multi-hard-link files, cross-device boundaries, and unsafe
+  fallbacks), snapshot identity checks (`source_changed`), fixed file/line/
+  discovery/segment/frame/timeout budgets, strict UTF-8 framing, and a
+  single-flight isolated worker process reaped on timeout, cancellation, or EOF.
+- Document the interface in `docs/agent-mcp-contract.md` and link it from
+  `docs/contracts.md`, `README.md`, `docs/architecture.md`, `docs/roadmap.md`,
+  and `THIRD_PARTY_NOTICES.md`. Extend `scripts/check_packaging.py`,
+  `tests/test_packaging.py`, and `.github/workflows/ci.yml` with the `mcp`
+  extra, `cp2kkit-mcp` console entry point, clean-venv missing-extra smoke
+  checks, and an independent Linux `[mcp]` CI job.
+- Keep exchange schema `0.1.0`, existing `cp2kkit` CLI subcommands, TUI menu
+  numbering (`1–7`), and exit codes (`0/2/3/4/5/6/7`) unchanged. This release
+  does not add HTTP/remote transport, generation/execution tools, unverified
+  third-party host integration, PyPI publication, or native CP2K certification.
+
 ## 0.5.3
 
 - Fail GEO_OPT/CELL_OPT text quality when a printed `NO` on the last step with

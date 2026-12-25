@@ -1,4 +1,4 @@
-# Development handoff: 0.5.3 and follow-up priorities
+# Development handoff: 0.5.4 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**.
 
@@ -17,7 +17,64 @@ and historical validation evidence separate from current checks.
 3. Use the [history index](history/README.md) for closed milestones and their
    evidence; historical test counts are not current totals.
 
-## Current handoff: 0.5.3
+## Current handoff: 0.5.4
+
+**AGENT-1** is implemented as an optional read-only local stdio MCP adapter
+(`cp2kkit-mcp --workspace /canonical/absolute/path`, optional extra
+`cp2kkit[mcp]` declaring `mcp>=2.3.0,<3`). The software is `0.5.4`, tool
+contract version is `1.0.0`, and exchange schema `0.1.0`, core stdlib-only
+dependencies, CLI subcommands, TUI menu numbering (`1–7`), and exit codes
+(`0/2/3/4/5/6/7`) are unchanged. See the
+[Agent MCP contract](agent-mcp-contract.md).
+
+- Shared internal helpers (`io.decode_utf8_with_provenance`,
+  `discovery.classify_output_text`, `parser.parse_output_text`, plus optional
+  structured `AmbiguousProject.candidates` / `ParseError.line`) let
+  `agent_workspace.py`, `agent.py`, `_agent_worker.py`, and `mcp_server.py`
+  reuse domain logic without duplicating scientific rules or re-opening files
+  by path.
+- `cp2kkit-mcp` exposes `cp2kkit_discover`, `cp2kkit_parse_output`, and
+  `cp2kkit_assess_quality` over Linux `dir_fd` + `O_NOFOLLOW` workspace
+  boundaries, redacted projections, fixed resource/wire budgets, strict UTF-8
+  stdio framing, and a single-flight isolated worker reaped on timeout,
+  cancellation, or EOF. Missing `mcp` exits `6`.
+- Follow-up tracks remain unassigned unless scheduled: native-format evidence
+  expansion, **PERF-1**, **AGENT-2**, and **AGENT-3**.
+
+### Recorded 0.5.4 closeout checks (Linux)
+
+- Python 3.12.16 full environment (Matplotlib and Rich, without `mcp`): **868**
+  unit tests run, **864** passed and **4** optional MCP tests skipped (exit
+  `0`); `compileall` with a temporary `PYTHONPYCACHEPREFIX`,
+  `cp2kkit --version` (`cp2kkit 0.5.4`), `cp2kkit-mcp --version`
+  (`cp2kkit-mcp 0.5.4 (tool-contract 1.0.0)`), and
+  `scripts/check_packaging.py --metadata-only` passed.
+- Python 3.12.16 isolated `[mcp]` environments (without Matplotlib or Rich):
+  - `mcp 2.4.1`: **868** unit tests run, **861** passed and **7** skipped
+    (**6** optional Matplotlib + **1** missing-MCP subprocess check, exit `0`);
+    offline wheel installation and installed `cp2kkit-mcp` console-script smoke
+    via official `ClientSession` (negotiated protocol `2025-11-25`) passed.
+  - `mcp 2.3.0`: focused `tests.test_agent_workspace`, `tests.test_agent`, and
+    `tests.test_mcp_server` ran **24** tests (**23** passed, **1** missing-MCP
+    subprocess check skipped, exit `0`).
+- Python 3.14.10 core-only environment (no Matplotlib, Rich, or `mcp`): **868**
+  unit tests run, **858** passed and **10** skipped (**6** optional Matplotlib
+  + **4** optional MCP, exit `0`); `compileall` with a temporary
+  `PYTHONPYCACHEPREFIX` and `cp2kkit --version` (`cp2kkit 0.5.4`) passed.
+- Offline packaging (`scripts/check_packaging.py --run-sdist-tests --json`,
+  Python 3.14.10): passed (exit `0`). Built `cp2kkit-0.5.4.tar.gz` (**212**
+  members) and `cp2kkit-0.5.4-py3-none-any.whl` (**61** members), passed
+  extracted-sdist `unittest`, and passed all **11** isolated clean-venv smoke
+  checks (`pip`), including `cp2kkit-mcp --version` and missing-extra exit `6`.
+- Maintained-text checks (`tests.test_project_text`), `git diff --check`, and a
+  local Markdown audit across **52** maintained Markdown files passed (**0**
+  broken file links, **0** broken anchors).
+- **Not locally verified in this closeout:** Python `3.10`/`3.11`/`3.13`
+  interpreters, Ruff/mypy execution, third-party MCP hosts beyond official
+  Python SDK `ClientSession` and raw stdio pipes, real CP2K or external Shermo
+  execution, and PyPI publication.
+
+## Previous baseline: 0.5.3
 
 The [0.5.2 review fixes](known-issue-fixes.md) are implemented: last-step
 optimization contradictions, banner and diagnostic matching, directory

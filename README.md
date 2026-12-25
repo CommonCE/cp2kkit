@@ -2,7 +2,7 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.5.3 preliminary implementation**
+**v0.5.4 preliminary implementation**
 
 cp2kkit is not an internal workflow-platform component. It produces observations,
 exchange files, and proposed inputs through its Python API and CLI. Downstream
@@ -40,6 +40,7 @@ replace `.` with the corresponding quoted target:
 | `'.[ui]'` | Rich styling for the interactive menus |
 | `'.[plot]'` | Matplotlib for convergence and other analysis plots |
 | `'.[viewer]'` | The companion viewer dependency, if available from your package source |
+| `'.[mcp]'` | Official MCP Python SDK (`mcp>=2.3.0,<3`) for the optional read-only local stdio server (`cp2kkit-mcp`) |
 
 Files directly in `tests/fixtures` are **synthetic format examples, not calculation
 results**. The separately documented native excerpts are partial format evidence,
@@ -161,6 +162,18 @@ CUBEs require spatial and atom alignment in the viewer; a PNG does not reproduce
 quantitative ESP surface statistics. See the
 [viewer bridge contract](docs/cube-mo-esp-contract.md#5-companion-viewer-bridge-and-headless-png-contract).
 
+### Optional read-only local MCP server (AGENT-1)
+
+With `cp2kkit[mcp]` installed on Linux, `cp2kkit-mcp --workspace /canonical/path/to/runs`
+exposes three read-only local stdio tools over shared discovery, parsing, and
+quality logic: `cp2kkit_discover`, `cp2kkit_parse_output`, and
+`cp2kkit_assess_quality`. The server pins one operator-chosen workspace root via
+`dir_fd`/`O_NOFOLLOW`, rejects symlinks/non-regular/multi-hard-link files and
+parent traversal, enforces fixed byte/line/segment/frame/timeout budgets in an
+isolated worker, and redacts raw log lines and absolute paths. It does not
+modify files, generate inputs, or execute CP2K/Shermo/viewer commands. Missing
+`mcp` exits `6`. See the [Agent MCP contract](docs/agent-mcp-contract.md).
+
 ## Interactive TUI and CLI reference
 
 Run `cp2kkit` to choose a structure or open the main menu, or pass a source
@@ -275,7 +288,7 @@ results to stdout. Diagnostics go to stderr.
 
 | Topic | Reference |
 |---|---|
-| Design and exchange | [Architecture](docs/architecture.md), [public contracts](docs/contracts.md), [schema](docs/schema.md) |
+| Design and exchange | [Architecture](docs/architecture.md), [public contracts](docs/contracts.md), [schema](docs/schema.md), [Agent MCP contract](docs/agent-mcp-contract.md) |
 | Input preparation | [Input generation](docs/input-generation.md), [basis selection](docs/basis-selection.md), [menu numbering](docs/menu-numbering-draft.md), [vibration input contract](docs/vibration-contract.md) |
 | Output and structures | [Optimization observations and trajectory matching](docs/geo-opt-contract.md) |
 | CUBE fields and viewer | [CUBE guide](docs/cube.md), [MO/ESP and viewer contract](docs/cube-mo-esp-contract.md) |

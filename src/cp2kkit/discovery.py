@@ -8,6 +8,27 @@ from .io import read_text
 from .output_records import CP2K_MARKER, PROJECT
 
 _LOG = logging.getLogger(__name__)
+OUTPUT_SUFFIXES = frozenset({".out", ".log"})
+
+
+@dataclass(frozen=True)
+class OutputClassification:
+    is_cp2k: bool
+    project: str | None
+    project_names: tuple[str, ...]
+    from_fallback_stem: bool = False
+
+
+def classify_output_text(text, *, fallback_stem):
+    """Classify decoded text for CP2K discovery without re-reading from disk."""
+    if not CP2K_MARKER.search(text):
+        return OutputClassification(False, None, ())
+    names = tuple(sorted(set(PROJECT.findall(text))))
+    if len(names) > 1:
+        return OutputClassification(True, None, names)
+    if names:
+        return OutputClassification(True, names[0], names)
+    return OutputClassification(True, fallback_stem, (), from_fallback_stem=True)
 
 
 @dataclass(frozen=True)
@@ -26,7 +47,7 @@ def _output_groups(directory, *, skip_unreadable=False):
         raise KitError(f"Not a directory: {directory}")
     groups = {}
     for path in sorted(directory.iterdir()):
-        if path.suffix.lower() not in {".out", ".log"} or not path.is_file():
+        if path.suffix.lower() not in OUTPUT_SUFFIXES or not path.is_file():
             continue
         try:
             text, _ = read_text(path)
@@ -35,13 +56,15 @@ def _output_groups(directory, *, skip_unreadable=False):
                 raise
             _LOG.warning("Skipping directory candidate during explicit project selection: %s", exc)
             continue
-        if not CP2K_MARKER.search(text):
+        classified = classify_output_text(text, fallback_stem=path.stem)
+        if not classified.is_cp2k:
             continue
-        names = set(PROJECT.findall(text))
-        if len(names) > 1:
-            raise AmbiguousProject(f"Multiple project names inside {path}; split the output first")
-        name = next(iter(names), path.stem)
-        groups.setdefault(name, []).append(path)
+        if len(classified.project_names) > 1:
+            raise AmbiguousProject(
+                f"Multiple project names inside {path}; split the output first",
+                candidates=classified.project_names,
+            )
+        groups.setdefault(classified.project, []).append(path)
     return groups
 
 

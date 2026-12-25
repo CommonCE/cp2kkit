@@ -5,6 +5,18 @@ It is not a license for the whole project, grants no rights beyond upstream
 authorization, and does not establish license compatibility.
 Register provenance for future implementations, rather than merely adding software names.
 
+## Optional Model Context Protocol Python SDK (`mcp`)
+
+Software `0.5.4` adds the optional extra `cp2kkit[mcp]` declaring
+`mcp>=2.3.0,<3` (the official Model Context Protocol Python SDK, MIT-licensed
+upstream along with its transitive runtime dependencies, primarily MIT,
+BSD-3-Clause, Apache-2.0, PSF-2.0, and MIT-0 as inspected in `mcp 2.3.0` and
+`2.4.1`). No SDK or transitive dependency code is copied or bundled into
+cp2kkit, and the core package has no runtime dependency on `mcp`. Users
+installing or redistributing environments with `cp2kkit[mcp]` must follow the
+applicable upstream terms of the installed packages. This notice does not
+assign a whole-project license to cp2kkit or alter Multiwfn provenance or terms.
+
 ## Local CP2K all-electron reference audit (0.2.7)
 
 `all_electron_catalog.py` records header-only family/element coverage and exact

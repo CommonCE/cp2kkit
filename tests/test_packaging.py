@@ -31,7 +31,7 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertEqual(summary["version"], __version__)
         self.assertEqual(summary["requires_python"], ">=3.10")
         self.assertEqual(summary["dependencies"], [])
-        self.assertEqual(set(summary["extras"]), {"plot", "ui", "viewer"})
+        self.assertEqual(set(summary["extras"]), {"plot", "ui", "viewer", "mcp"})
         self.assertTrue(all(summary["extras"].values()))
         self.assertEqual(summary["license_files"], NOTICES)
 
@@ -157,6 +157,9 @@ class PackagingWorkflowTests(unittest.TestCase):
             self.assertIn(command, jobs["core"])
         self.assertIn('".[plot,ui]"', jobs["extras"])
         self.assertIn("unittest discover -s tests", jobs["extras"])
+        self.assertIn('".[mcp]"', jobs["mcp"])
+        self.assertIn("tests.test_mcp_server", jobs["mcp"])
+        self.assertIn("cp2kkit-mcp --version", jobs["mcp"])
         self.assertIn("scripts/check_packaging.py --run-sdist-tests", jobs["packaging"])
         self.assertIn("ruff check src tests scripts", jobs["optional-lint"])
         self.assertNotRegex(workflow.lower(), r"\btwine\b|pypa/gh-action-pypi-publish")

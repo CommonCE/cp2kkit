@@ -9,20 +9,25 @@ from pathlib import Path
 from .errors import KitError, OutputExists, ParseError
 
 
+def decode_utf8_with_provenance(raw, *, path, error_path=None):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ParseError(f"Not UTF-8 text: {error_path or path}") from exc
+    return text, {
+        "path": path,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "size_bytes": len(raw),
+    }
+
+
 def read_text(path):
     path = Path(path)
     try:
         raw = path.read_bytes()
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ParseError(f"Not UTF-8 text: {path}") from exc
     except OSError as exc:
         raise KitError(f"Cannot read {path}: {exc}") from exc
-    return text, {
-        "path": str(path.resolve()),
-        "sha256": hashlib.sha256(raw).hexdigest(),
-        "size_bytes": len(raw),
-    }
+    return decode_utf8_with_provenance(raw, path=str(path.resolve()), error_path=str(path))
 
 
 def json_text(data):

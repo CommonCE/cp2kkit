@@ -27,8 +27,11 @@ NOTICES = [
     "third_party/multiwfn/TERMS.md",
     "third_party/multiwfn/PROVENANCE.md",
 ]
-EXTRAS = ("plot", "ui", "viewer")
-ENTRY_POINT = "cp2kkit.cli:main"
+EXTRAS = ("plot", "ui", "viewer", "mcp")
+ENTRY_POINTS = {
+    "cp2kkit": "cp2kkit.cli:main",
+    "cp2kkit-mcp": "cp2kkit.mcp_server:main",
+}
 SMOKE_FIXTURES = (
     "tests/fixtures/normal.out",
     "tests/fixtures/truncated.out",
@@ -182,7 +185,9 @@ def audit_metadata(root: Path) -> dict:
         values = extras.get(name)
         _require(_strings(values) and values and all(v.strip() for v in values),
                  f"missing or empty optional extra: {name}")
-    _require(_table(project, "scripts").get("cp2kkit") == ENTRY_POINT, "unexpected console entry point")
+    scripts = _table(project, "scripts")
+    for name, target in ENTRY_POINTS.items():
+        _require(scripts.get(name) == target, f"unexpected console entry point for {name}")
     urls = _table(project, "urls")
     for name in ("Repository", "Issues", "Changelog"):
         url = urls.get(name)
@@ -285,8 +290,9 @@ def _audit_wheel(wheel, version, hashes):
             _require(_sha(archive.read(member)) == digest, f"wheel content differs from source: {member}")
         entries = configparser.ConfigParser(interpolation=None)
         entries.read_string(archive.read(f"{dist_info}/entry_points.txt").decode("utf-8"))
-        _require(entries.get("console_scripts", "cp2kkit", fallback=None) == ENTRY_POINT,
-                 "wheel console entry point is missing or incorrect")
+        for name, target in ENTRY_POINTS.items():
+            _require(entries.get("console_scripts", name, fallback=None) == target,
+                     f"wheel console entry point {name} is missing or incorrect")
         return len(names)
 
 
@@ -333,10 +339,11 @@ def _install_wheel(py, wheel, venv, installer, env):
         command = [str(venv_py), "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)]
     _run(command, label=f"offline wheel installation with {installer}", **args)
     console = scripts / ("cp2kkit.exe" if os.name == "nt" else "cp2kkit")
-    return str(venv_py), str(console), installer
+    mcp_console = scripts / ("cp2kkit-mcp.exe" if os.name == "nt" else "cp2kkit-mcp")
+    return str(venv_py), str(console), str(mcp_console), installer
 
 
-def _smoke(root, work, venv, py, console, version, env):
+def _smoke(root, work, venv, py, console, mcp_console, version, env):
     work.mkdir()
     hashes = {}
     for name in SMOKE_FIXTURES:
@@ -352,12 +359,19 @@ import cp2kkit
 
 assert Path(cp2kkit.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve()), cp2kkit.__file__
 assert importlib.metadata.version('cp2kkit') == sys.argv[2], 'incorrect installed metadata version'
-for name in ('matplotlib', 'rich'):
+for name in ('matplotlib', 'rich', 'mcp'):
     assert importlib.util.find_spec(name) is None, f'unexpected optional dependency: {name}'
 """, str(venv), version], label="isolated wheel import", **args)
     for label, command in (("console version", [console]), ("module version", [py, "-m", "cp2kkit"])):
         result = _run([*command, "--version"], label=label, **args)
         _require(result.stdout.strip() == f"cp2kkit {version}", f"{label}: unexpected output")
+    mcp_ver = _run([mcp_console, "--version"], label="mcp console version", **args)
+    _require(mcp_ver.stdout.strip().startswith(f"cp2kkit-mcp {version} "),
+             "mcp console version: unexpected output")
+    mcp_missing = _run([mcp_console, "--workspace", str(work.resolve())],
+                       label="mcp without extra", expected=6, **args)
+    _require(mcp_missing.stdout == "" and "cp2kkit[mcp]" in mcp_missing.stderr,
+             "mcp without extra: expected clean stdout and stderr diagnostic")
     parsed = json.loads(_run([console, "parse", "normal.out"], label="parse smoke", **args).stdout)
     _require(isinstance(parsed, dict) and parsed.get("schema_version") == "0.1.0",
              "parse smoke: unexpected exchange schema")
@@ -371,7 +385,8 @@ for name in ('matplotlib', 'rich'):
     _require(output.is_file() and output.stat().st_size > 0, "input generation did not create water.inp")
     for path, digest in hashes.items():
         _require(_sha(path.read_bytes()) == digest, f"smoke input changed: {path.name}")
-    return ["isolated_import", "console_version", "module_version", "parse_schema", "strict_normal",
+    return ["isolated_import", "console_version", "module_version", "mcp_console_version",
+            "mcp_missing_extra", "parse_schema", "strict_normal",
             "strict_truncated", "plot_missing_extra", "generate_input", "inputs_unchanged"]
 
 
@@ -429,8 +444,8 @@ def build_and_verify(root: Path, *, run_sdist_tests: bool = False, installer: st
             wheel = _artifact(wheel_dir, "*.whl")
             wheel_count = _audit_wheel(wheel, version, hashes)
             venv = work / "clean-venv"
-            venv_py, console, used = _install_wheel(py, wheel, venv, installer, artifact_env)
-            smoke = _smoke(root, work / "smoke-work", venv, venv_py, console, version, artifact_env)
+            venv_py, console, mcp_console, used = _install_wheel(py, wheel, venv, installer, artifact_env)
+            smoke = _smoke(root, work / "smoke-work", venv, venv_py, console, mcp_console, version, artifact_env)
             return {**summary, "sdist": {"filename": sdist.name, "member_count": sdist_count},
                     "wheel": {"filename": wheel.name, "member_count": wheel_count},
                     "sdist_tests_run": run_sdist_tests, "installer": used, "smoke_checks": smoke}

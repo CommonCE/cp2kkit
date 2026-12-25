@@ -16,6 +16,7 @@ scheduler or credentials are required to use or test cp2kkit.
 | External Shermo thermochemistry (`imode=0` and `imode=1`), software 0.4.5–0.4.7 | [Result and invocation contract](shermo-thermochemistry.md) | [Synthetic and mocked tests](../tests/test_thermochemistry.py) |
 | Optional companion viewer CLI bridge and CUBE unit forwarding | [CUBE analysis](cube.md#supported-formats-and-unit-policy) and [Vibrational results](vibration-results-contract.md#export-and-errors) | [Viewer bridge tests](../tests/test_viewer_integration.py) |
 | MO and ESP CUBE post-processing and headless viewer bridge (software 0.5.1) | [MO and ESP contract](cube-mo-esp-contract.md) | [MO tests](../tests/test_cube_mo.py) and [ESP tests](../tests/test_cube_esp.py) |
+| Optional read-only local stdio MCP adapter (AGENT-1, software 0.5.4, tool contract 1.0.0) | [Agent MCP contract](agent-mcp-contract.md) | [Workspace](../tests/test_agent_workspace.py), [tool contract](../tests/test_agent.py), and [MCP protocol](../tests/test_mcp_server.py) tests |
 | Other generated-input behavior | [Input generation](input-generation.md) and its feature sections | Existing feature tests; no blanket claim of complete consumer-contract coverage |
 
 Use a documented contract plus its referenced feature rules, not an example alone.

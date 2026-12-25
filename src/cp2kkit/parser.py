@@ -26,9 +26,9 @@ SETTING = re.compile(r"^\s*(DFT|QS|XC|CELL|GLOBAL)\|\s*(.*?)\s{2,}(\S.*)$")
 def number(token, source):
     value = float(token.replace("D", "E").replace("d", "e"))
     if not math.isfinite(value):
-        raise ParseError(f"Non-finite number at {source.path}:{source.line}")
+        raise ParseError(f"Non-finite number at {source.path}:{source.line}", line=source.line)
     if value == 0 and any(c in '123456789' for c in re.split('[eEdD]', token, maxsplit=1)[0]):
-        raise ParseError(f"Number underflows to zero at {source.path}:{source.line}")
+        raise ParseError(f"Number underflows to zero at {source.path}:{source.line}", line=source.line)
     return value
 
 
@@ -133,11 +133,10 @@ def _finalize_optimization(segment):
         segment.last_optimization_step = segment.optimization_steps[-1]
 
 
-def _parse_output_with_ranges(path):
-    text, provenance = read_text(path)
+def _parse_output_text_with_ranges(text, provenance, *, display_path=None):
     lines = text.splitlines()
     if not CP2K_MARKER.search(text) and not any(PROGRAM_STARTED.fullmatch(line) for line in lines):
-        raise ParseError(f"No recognizable CP2K output markers: {path}")
+        raise ParseError(f"No recognizable CP2K output markers: {display_path or provenance['path']}")
     segments = []
     ranges = []
     current = None
@@ -344,6 +343,15 @@ def _parse_output_with_ranges(path):
     run = Run(SCHEMA_VERSION, "CP2K", version, project, provenance, segments,
               parser_warnings=warnings)
     return run, lines, tuple(tuple(span) for span in ranges)
+
+
+def _parse_output_with_ranges(path):
+    text, provenance = read_text(path)
+    return _parse_output_text_with_ranges(text, provenance, display_path=path)
+
+
+def parse_output_text(text, provenance):
+    return _parse_output_text_with_ranges(text, provenance)[0]
 
 
 def parse_output(path):

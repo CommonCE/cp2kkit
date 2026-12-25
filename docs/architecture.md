@@ -1,4 +1,4 @@
-# cp2kkit v0.5.3 architecture
+# cp2kkit v0.5.4 architecture
 
 ## Design principles
 
@@ -90,6 +90,22 @@ CLI operations remain non-interactive by default; missing viewer binaries raise
 `MissingDependency` (exit code 6). The viewer opens all inputs read-only and
 never parses CP2K `.out` files or runs calculations.
 
+## Optional read-only local MCP adapter (0.5.4)
+
+`agent_workspace.py`, `agent.py`, `_agent_worker.py`, and `mcp_server.py`
+provide the optional AGENT-1 local stdio MCP surface without adding runtime
+dependencies to the core or changing existing CLI/TUI/exchange contracts.
+Core modules (`io.py`, `discovery.py`, `parser.py`, `quality.py`) never import
+Agent or MCP modules; instead, `io.decode_utf8_with_provenance`,
+`discovery.classify_output_text`, and `parser.parse_output_text` allow the
+workspace boundary to read verified bytes once via Linux `dir_fd` + `O_NOFOLLOW`
+and pass decoded snapshots with workspace-relative provenance into shared domain
+logic. `mcp_server.py` lazily imports `mcp` (`mcp>=2.3.0,<3`, exit `6` when
+absent), isolates stdio descriptors with strict UTF-8 and frame-size guards,
+and runs each tool call in a single-flight isolated worker subprocess
+(`_agent_worker.py`) that is terminated and reaped on timeout, cancellation, or
+EOF. See the [Agent MCP contract](agent-mcp-contract.md).
+
 ## Producer and consumer responsibilities
 
 cp2kkit is an independent producer of CP2K domain data and evidence, not an
@@ -163,6 +179,11 @@ cli.py
  |-- cube_esp.py --- cube.py / io.py / models.py / structure.py (ESP sign/unit conversion, planar profiles, 2-slab MT Politzer surface)
  |-- cube_profile.py -- cube.py / io.staged_files (native-grid plane means/integrals; no charge partition)
  `-- viewer.py ----- io.py / errors.py / structure.py (foreground X11 and headless PNG launcher for cp2kkit-viewer)
+
+mcp_server.py (optional cp2kkit-mcp entry; lazy mcp SDK, framed stdio, worker lifecycle)
+ |-- agent_workspace.py -- io.py / discovery.py / errors.py (Linux dir_fd/O_NOFOLLOW boundary & budgets)
+ |-- agent.py ------------ agent_workspace.py / discovery.py / parser.py / quality.py (SDK-free contracts & projection)
+ `-- _agent_worker.py ---- agent.py / agent_workspace.py (internal one-shot pass_fds worker)
 
 models.py: data model/schema version
 io.py: strict reads, hashes, stable JSON, exclusive outputs

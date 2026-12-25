@@ -1,6 +1,6 @@
 # Development status and next steps
 
-Current software: **0.5.3**; schema: **0.1.0**.
+Current software: **0.5.4**; schema: **0.1.0**.
 
 The [README](../README.md) is the workflow guide; the [contracts](contracts.md)
 are the reference for public interfaces. This roadmap distinguishes shipped
@@ -21,10 +21,17 @@ Historical checks are not current totals or general CP2K certification.
 | Vibrations and thermochemistry | CP2K 2026.2 molecular and periodic partial-Hessian observation; explicit external Shermo 2.6.2 or read-only import | Not full periodic phonons or an internal thermal model; separate reference-state and convergence validation |
 | Companion viewer | Optional explicit X11 and bounded headless PNG workflows | Supported flags depend on the companion version; no general interactive rendering validation |
 | Packaging and CI | Core-only and extras CI definitions, offline sdist/wheel audit and clean-venv smoke workflow | Not publication or a project licensing decision; see historical checks for actual coverage |
-| Agent and MCP | Planning only | AGENT-1 is next; no server, tools or downstream integration claimed |
+| Agent and MCP | Optional read-only local stdio MCP server (`cp2kkit-mcp`, AGENT-1): `cp2kkit_discover`, `cp2kkit_parse_output`, `cp2kkit_assess_quality` over Linux `dir_fd`/`O_NOFOLLOW` workspace and isolated worker | Linux local stdio only; no generation, execution, HTTP transport, or unverified third-party host integration; AGENT-2 and AGENT-3 remain unassigned |
 
 ## Recent 0.5.x milestones
 
+- **0.5.4 — AGENT-1:** Add the optional read-only local stdio MCP adapter
+  (`cp2kkit-mcp`, extra `cp2kkit[mcp]`) exposing `cp2kkit_discover`,
+  `cp2kkit_parse_output`, and `cp2kkit_assess_quality` over shared discovery,
+  parsing, and quality logic with Linux `dir_fd`/`O_NOFOLLOW` workspace
+  boundaries, redacted projections, fixed resource budgets, framed stdio, and a
+  reapable isolated worker. Core remains pure Python stdlib; schema stays
+  `0.1.0`. See the [Agent MCP contract](agent-mcp-contract.md).
 - **0.5.3 — Correctness fixes:** Close the five [0.5.2 review findings](known-issue-fixes.md)
   in optimization quality, output records, directory selection and single-file
   rollback. Whole-file performance remains **PERF-1**.
@@ -49,7 +56,8 @@ See the [changelog](../CHANGELOG.md) for release-by-release changes.
 ## Planned 0.5.x release sequence
 
 **PKG-1 completed in 0.5.0**, **MO/ESP CUBE post-processing completed in
-0.5.1**, and **DOC-1 completed in 0.5.2**. **AGENT-1** is next in `0.5.x`.
+0.5.1**, **DOC-1 completed in 0.5.2**, correctness fixes landed in **0.5.3**,
+and **AGENT-1 completed in 0.5.4**.
 The cycle keeps the standard-library core, schema **0.1.0**, CLI exit codes
 (`0/2/3/4/5/6/7`), main-menu numbering (`1–7`) and non-destructive evidence
 rules. No delivery dates, publication or native CP2K certification are implied.
@@ -58,7 +66,7 @@ rules. No delivery dates, publication or native CP2K certification are implied.
 |---|---|---|
 | 1 | **PKG-1** (completed in 0.5.0) | Lightweight CI, manifest/metadata audit, offline build and clean-venv smoke. Keep optional extras isolated; licensing and publication are owner decisions. |
 | 2 | **DOC-1** (completed in 0.5.2) | Put workflows and Quick start first, archive closed milestones and checks, and preserve local links, provenance, version history and scientific limits. |
-| 3 | **AGENT-1** (next) | Define read-only tool/error contracts and add an optional thin local stdio MCP adapter. Reuse discovery, parsing and quality logic; test protocol, evidence and isolation before claiming integration. |
+| 3 | **AGENT-1** (completed in 0.5.4) | Define read-only tool/error contracts and add an optional thin local stdio MCP adapter (`cp2kkit-mcp`). Reuse discovery, parsing and quality logic; test protocol, evidence and isolation before claiming integration. |
 
 Deferred outside this initial sequence: `AGENT-2`, `AGENT-3`, `ARC-3`, `PERF-1`,
 `ROB-1`, `TEST-1`, coordinated `cp2kkit-viewer` release packaging and broader
@@ -68,13 +76,13 @@ native CP2K validation, unless explicitly scheduled in a later round. See the
 
 ## Active priorities
 
-1. **Deliver AGENT-1 as a read-only increment.** Settle tool/error contracts and
-   workspace scope before exposing shared discovery, parsing and quality logic.
-   Keep generation, execution, host-specific setup and remote deployment separate.
-2. **Grow the native-format evidence base.** Seek small, distributable and
+1. **Grow the native-format evidence base.** Seek small, distributable and
    anonymized real output/restart fixtures for single points, SCF failure and
    truncation, geometry success and max-step failures, and restart chains. Use
    them to build an evidence-based version/run-type matrix.
+2. **Evaluate PERF-1 and AGENT-2/ARC-3 carefully.** Measure large-file behavior
+   before introducing streaming I/O; keep AGENT-2 preview/protected-generation
+   planning separate from AGENT-1's read-only boundary until explicitly scheduled.
 3. **Expand parsing only with concrete evidence.** Inspect actual TIMER,
    force/stress and optimization formats before adding fields. Extend strict
    restart reading without ignoring relevant physical settings. Measure large-file
@@ -88,11 +96,10 @@ native CP2K validation, unless explicitly scheduled in a later round. See the
 
 ## Planned Agent integration and optional MCP support
 
-**Not implemented.** **AGENT-1** is Stage 3 of the
-[0.5.x release sequence](#planned-05x-release-sequence), after PKG-1 (0.5.0)
-and Stage 2 DOC-1 (0.5.2). **AGENT-2** and **AGENT-3** remain unassigned.
-This track does not establish an available server, registered host tools or
-consumer compatibility.
+**AGENT-1 completed in 0.5.4** (see the [Agent MCP contract](agent-mcp-contract.md)).
+**AGENT-2** and **AGENT-3** remain unassigned and unimplemented.
+Producer tests and official Python SDK smoke tests do not establish unverified
+third-party host integration or downstream consumer compatibility.
 
 ### Scope and architecture
 
@@ -115,7 +122,7 @@ stay with consumers; see the
 
 | Stage | Planned scope | Acceptance boundary |
 |---|---|---|
-| AGENT-1: contracts and read-only MVP | Define stable tool/error contracts; expose discovery, parsing and quality assessment through local stdio | Test tool discovery, request/result schemas, ambiguity, malformed/truncated outputs, non-TTY operation and protocol-only stdout. Preserve evidence and unknown values. Claim host integration only after an actual client smoke test. |
+| AGENT-1: contracts and read-only MVP (completed in 0.5.4) | Define stable tool/error contracts (`1.0.0`); expose discovery, parsing and quality assessment through optional local stdio (`cp2kkit-mcp`) | Verified tool discovery, request/result schemas, ambiguity, malformed/truncated outputs, Linux workspace boundary, non-TTY operation, protocol-only stdout, and official Python SDK client smoke. Third-party host integration remains unverified until separately tested. |
 | AGENT-2: preview and protected generation | Add inspection, validation/preview and explicit publication; advance ARC-3 incrementally | Preview creates no files; preserve CLI/TUI defaults and semantics. Reject existing Agent targets by default; define any authorized replacement separately. Test collisions, source changes, repeated calls, interruption and rollback. |
 | AGENT-3: capabilities and deployment adapters | Derive capabilities from shared registries; consider remote transport only when needed | Report target/task/build/data limits and validation levels. Check workspace isolation, bounds, authentication/authorization and audit requirements per deployment. No private IDs or persistence in the core contract. |
 
