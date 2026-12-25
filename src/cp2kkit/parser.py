@@ -2,11 +2,11 @@
 import math
 import re
 
-from .discovery import CP2K_MARKER
 from .errors import ParseError
 from .io import read_text
 from .models import (OPTIMIZATION_CRITERIA, ConvergenceCriterion, Energy, Evidence,
                      OptimizationStep, Quantity, Run, SCHEMA_VERSION, Segment)
+from .output_records import CP2K_MARKER, PROGRAM_ENDED, PROGRAM_STARTED, PROJECT, diagnostic_kind
 from .output_settings import normalize_settings
 
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
@@ -17,12 +17,10 @@ STEP = re.compile(r"(?:OPTIMIZATION STEP\s*:|MD\|\s+Step number)\s*(\d+)", re.I)
 SCF_OK = re.compile(r"SCF run converged in\s+(\d+)\s+steps", re.I)
 SCF_FAIL = re.compile(r"SCF run NOT converged|SCF run did not converge|SCF NOT converged", re.I)
 VERSION = re.compile(r"CP2K\|\s+version string:\s*(.+)", re.I)
-PROJECT = re.compile(r"GLOBAL\|\s+Project name\s+(\S+)", re.I)
 RUN_TYPE = re.compile(r"GLOBAL\|\s+Run type\s+(\S+)", re.I)
 WALL_LABEL = re.compile(r"\b(?:Total wall time|WALL TIME)\s*\[s\]", re.I)
 WALL = re.compile(WALL_LABEL.pattern + r"\s*[:=]?\s*(" + NUMBER + r")(?=\s|$)", re.I)
 SETTING = re.compile(r"^\s*(DFT|QS|XC|CELL|GLOBAL)\|\s*(.*?)\s{2,}(\S.*)$")
-DIAGNOSTIC = re.compile(r"\b(?:ERROR|WARNING|ABORT)\b|\*{3}\s*(?:ERROR|WARNING)", re.I)
 
 
 def number(token, source):
@@ -137,9 +135,9 @@ def _finalize_optimization(segment):
 
 def _parse_output_with_ranges(path):
     text, provenance = read_text(path)
-    if not CP2K_MARKER.search(text):
-        raise ParseError(f"No recognizable CP2K output markers: {path}")
     lines = text.splitlines()
+    if not CP2K_MARKER.search(text) and not any(PROGRAM_STARTED.fullmatch(line) for line in lines):
+        raise ParseError(f"No recognizable CP2K output markers: {path}")
     segments = []
     ranges = []
     current = None
@@ -190,7 +188,7 @@ def _parse_output_with_ranges(path):
                 or SETTING.match(line) or re.search(r"ENERGY\|\s+Total FORCE_EVAL", line, re.I)):
             begin(line_no)
             was_completed = False
-        if "PROGRAM STARTED AT" in line:
+        if PROGRAM_STARTED.fullmatch(line):
             if current is None:
                 begin(line_no, True)
                 was_completed = False
@@ -324,9 +322,9 @@ def _parse_output_with_ranges(path):
                     warnings.append(f"Invalid wall-time record at line {line_no}: {exc}")
             else:
                 warnings.append(f"Malformed wall-time record at line {line_no}")
-        if DIAGNOSTIC.search(line):
+        if diagnostic_kind(line) is not None:
             current.diagnostics.append(evidence)
-        if "PROGRAM ENDED AT" in line:
+        if PROGRAM_ENDED.fullmatch(line):
             current.completed = True
             current.evidence.append(evidence)
         if not was_completed:

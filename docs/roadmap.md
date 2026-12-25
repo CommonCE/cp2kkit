@@ -1,6 +1,6 @@
 # Development status and next steps
 
-Current software: **0.5.2**; schema: **0.1.0**.
+Current software: **0.5.3**; schema: **0.1.0**.
 
 The [README](../README.md) is the workflow guide; the [contracts](contracts.md)
 are the reference for public interfaces. This roadmap distinguishes shipped
@@ -25,6 +25,9 @@ Historical checks are not current totals or general CP2K certification.
 
 ## Recent 0.5.x milestones
 
+- **0.5.3 — Correctness fixes:** Close the five [0.5.2 review findings](known-issue-fixes.md)
+  in optimization quality, output records, directory selection and single-file
+  rollback. Whole-file performance remains **PERF-1**.
 - **0.5.2 — DOC-1:** Reorganize the README by workflow, focus the roadmap and
   handoff on current work, and archive closed records without relocating the
   in-place closeout, contract, validation or third-party files. Software version
@@ -158,6 +161,9 @@ Recommendations remain deferred unless marked complete; no fixed dates are impli
 BUG-1, ARC-4, CLI-1 and ARC-1 were completed in 0.2.5 with regression coverage.
 Keep rounds small and independently testable; no mass renaming/refactoring.
 
+The [known issue fix record](known-issue-fixes.md) preserves the 0.5.2 review
+findings, reproduction cases and the 0.5.3 behavior.
+
 | Review ID | Work | Constraints and acceptance boundary |
 |---|---|---|
 | ROB-1 | Improve unsupported-hard-link diagnostics and filesystem-specific tests | Current temporary files are already beside each target; failure cleans up safely and CLI returns I/O code 2. Prefer a clear supported-filesystem error first. Do not automatically copy to final paths without separately evaluating partial visibility, ownership-aware rollback and no-overwrite semantics. |
@@ -171,8 +177,8 @@ Keep rounds small and independently testable; no mass renaming/refactoring.
 | TEST-1 | Expand bounded/property-style edge-case matrices incrementally | Use unittest loops/deterministic cases without new mandatory dependencies. Extend filesystem errors, parser segmentation and generator combinations; build on existing collision/race/inode-aware rollback tests rather than claiming these are absent. |
 | DOC-1 | Streamline documentation and archive closed records (completed in 0.5.2) | Keep workflow entry points, local links, provenance, validation limits and historical evidence. No runtime or schema change. |
 
-Hard-link portability is a compatibility enhancement, not evidence that current
-rollback overwrites files. Refactoring physical settings, provenance or write paths
+Hard-link portability is a compatibility enhancement for staged publication.
+Refactoring physical settings, provenance or write paths
 requires specific regression evidence. No configuration engine, mandatory UI
 runtime, relaxed quality rule or parallel generator is planned.
 

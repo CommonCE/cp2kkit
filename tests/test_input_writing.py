@@ -86,6 +86,25 @@ class InputWritingTests(unittest.TestCase):
         self.assertFalse(Path(str(self.output)+'.json').exists())
         self.assertEqual(list(self.root.glob('.*.tmp')), [])
 
+    def test_publication_failure_preserves_other_writers_sidecar(self):
+        self.output.write_text('old input')
+        sidecar = Path(str(self.output)+'.json')
+        replacement = self.root/'replacement'
+        replacement.write_text('other writer')
+        error = OSError('publication failed')
+
+        def fail_publication(*_):
+            os.rename(replacement, sidecar)
+            raise error
+
+        with patch('cp2kkit.inputgen.os.replace', side_effect=fail_publication):
+            with self.assertRaises(OSError) as caught:
+                write_input(self.atom, replace(self.settings, write_json=True), self.output)
+        self.assertIs(caught.exception, error)
+        self.assertEqual(self.output.read_text(), 'old input')
+        self.assertEqual(sidecar.read_text(), 'other writer')
+        self.assertEqual(list(self.root.glob('.*.tmp')), [])
+
     def test_non_inp_results_cannot_be_overwritten(self):
         for name in ('result.out', 'result.chk', 'result.wfn', 'result.cube', 'result.json', 'result.restart'):
             path = self.root/name

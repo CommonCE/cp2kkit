@@ -2,7 +2,7 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.5.2 preliminary implementation**
+**v0.5.3 preliminary implementation**
 
 cp2kkit is not an internal workflow-platform component. It produces observations,
 exchange files, and proposed inputs through its Python API and CLI. Downstream
@@ -49,9 +49,11 @@ not complete logs or CUBEs. See [fixture provenance](tests/fixtures/README.md).
 
 ### Output parsing, quality, plots, and trajectory matching
 
-- `discover` scans one directory level in deterministic order. `parse` reads an
-  explicit output or selects an unambiguous project/output; use `--project` to
-  choose among projects and an explicit file to choose among multiple outputs.
+- `discover` scans one directory level in deterministic order and ignores
+  wrapper logs that lack a CP2K record. `parse` reads an explicit output or
+  selects an unambiguous project/output. Use `--project` to choose among readable
+  projects (unreadable candidates are reported on stderr), or an explicit file
+  to choose among multiple outputs for one project.
 - `parse` exports segmented energy, SCF, optimization, and other supported
   observations to JSON, while `parse --format csv` emits only `energy` and
   `scf_iterations` record types (see the [CSV schema](docs/schema.md#csv); for

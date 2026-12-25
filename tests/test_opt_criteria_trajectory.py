@@ -173,6 +173,36 @@ class OptimizationTrajectoryTests(unittest.TestCase):
         self.assertTrue(run.segments[0].last_optimization_step.all_observed_converged)
         self.assertNotEqual(quality_report(run)['status'], 'passed')
 
+    def test_partial_negative_geometry_and_pressure_flags_fail_strict(self):
+        for cell, name, label in ((False, 'max_gradient', 'Maximum gradient'),
+                                  (True, 'pressure', 'Pressure')):
+            with self.subTest(label=label):
+                line = f'OPT| {label} is converged NO'
+                run = self.parse(evaluation(1, -1, line+'\n') + END, cell=cell)
+                step = run.segments[0].last_optimization_step
+                criterion = getattr(step, name)
+                self.assertIs(step.all_cartesian_converged, None)
+                self.assertIs(step.all_observed_converged, None)
+                self.assertIs(criterion.converged, False)
+                self.assertEqual(criterion.converged_source.text, line)
+                report = quality_report(run)
+                seg = report['segments'][0]
+                self.assertTrue(seg['geometry_converged'])
+                self.assertFalse(seg['energy_usable'])
+                self.assertEqual(seg['status'], 'failed')
+                self.assertIn(criterion.converged_source.__dict__, seg['evidence'])
+                code, stdout, _ = self.cli('report', self.out, '--strict')
+                self.assertEqual(code, 7)
+                self.assertEqual(json.loads(stdout), report)
+
+    def test_earlier_negative_and_legacy_no_criteria_do_not_block_completion(self):
+        cases = (evaluation(1, -1, 'OPT| Maximum gradient is converged NO\n')
+                 + evaluation(2, -2, criteria()), evaluation(1, -1))
+        for body in cases:
+            with self.subTest(body=body):
+                self.assertEqual(quality_report(self.parse(body + END))['status'], 'passed')
+                self.assertEqual(self.cli('report', self.out, '--strict')[0], 0)
+
     def test_reset_repeat_decrease_and_post_termination(self):
         for second in ('OPT| Step number 2\n', 'OPT| Step number 1\n', 'OPTIMIZATION STEP: 2\n'):
             with self.subTest(second=second):

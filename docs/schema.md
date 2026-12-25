@@ -115,6 +115,9 @@ External status captures and fixture excerpt metadata are not core parser output
 Segments contain started/completed, scf_converged, geometry_converged, run_type,
 evidence, diagnostics, settings, energies, scf_iterations, final_energy, wall_time,
 and unparsed_energy_records (evidence for unsupported/damaged energy lines).
+As of software 0.5.3, started/completed reflect full banner records rather than
+marker substrings, and diagnostics retains only recognized header lines with the
+original text and location. See the [observation contract](geo-opt-contract.md#state-axes).
 final_energy is the last successfully parsed energy. If energy lines remain
 unparsed, it is not a reliable final result; energy_usable=false for that segment.
 
@@ -202,8 +205,11 @@ Reports include reasons, energy_usable, evidence arrays, original provenance, an
 limitations. Optional segment additions in software 0.4.9 are
 `optimization_step_count` and `last_optimization_criteria` (null or a step,
 aggregate flags and named criteria with nullable value, limit, unit and flag).
-The last criteria observation need not be the last optimization record. Command
-success and calculation quality are separate.
+The last criteria observation need not be the last optimization record. In
+software 0.5.3, an explicit false flag on that step can make GEO_OPT/CELL_OPT
+quality `failed` despite a geometry completion marker, even if the aggregate is
+null. The original flag line is included in report evidence. Command success
+and calculation quality are separate.
 
 ## Trajectory step match JSON (0.4.9)
 

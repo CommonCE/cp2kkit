@@ -10,7 +10,7 @@ scheduler or credentials are required to use or test cp2kkit.
 | Surface | Authoritative description | Executable baseline |
 |---|---|---|
 | Exchange conventions and field meanings | [Schema](schema.md) | Feature tests; not a complete JSON Schema validator |
-| GEO_OPT/CELL_OPT observations and trajectory matching (0.4.9; 0.4.2 baseline retained) | [Observation contract](geo-opt-contract.md) | [Synthetic observation example](../examples/geo-opt-contract/README.md) |
+| Output selection, GEO_OPT/CELL_OPT observations and trajectory matching (quality fixes in 0.5.3) | [Observation contract](geo-opt-contract.md) | [Synthetic observation example](../examples/geo-opt-contract/README.md) and [core regressions](../tests/test_core.py) |
 | Molecular and periodic partial-Hessian vibrational input generation, software 0.4.3–0.4.7 | [Generation contract](vibration-contract.md) | [Synthetic generation example](../examples/vibration-contract/README.md) |
 | Vibrational result observations (molecular and periodic partial Hessian), software 0.4.4–0.4.8 | [Result contract](vibration-results-contract.md) | [Synthetic frequency example](../examples/vibration-results/README.md) |
 | External Shermo thermochemistry (`imode=0` and `imode=1`), software 0.4.5–0.4.7 | [Result and invocation contract](shermo-thermochemistry.md) | [Synthetic and mocked tests](../tests/test_thermochemistry.py) |
@@ -48,8 +48,10 @@ because both use schema_version 0.1.0.
   nor a generated manifest establishes a process exit or a valid scientific result.
 - Filesystem effects and overwrite exceptions are feature-specific: analysis
   exports are exclusive, while ordinary input generation may replace a regular
-  .inp under its protection rules. There is no universal atomic multi-file or
-  automatic-execution guarantee. See each operation's contract.
+  .inp under its protection rules. On failures, the exclusive single-file writer
+  only attempts to remove a partial target if its inode still matches the file
+  it created. This check and unlink are not atomic. There is no universal atomic
+  multi-file or automatic-execution guarantee. See each operation's contract.
 
 ## Contract maintenance policy
 

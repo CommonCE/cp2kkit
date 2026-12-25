@@ -1,4 +1,4 @@
-# Development handoff: 0.5.2 and follow-up priorities
+# Development handoff: 0.5.3 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**.
 
@@ -17,7 +17,39 @@ and historical validation evidence separate from current checks.
 3. Use the [history index](history/README.md) for closed milestones and their
    evidence; historical test counts are not current totals.
 
-## Current handoff: 0.5.2
+## Current handoff: 0.5.3
+
+The [0.5.2 review fixes](known-issue-fixes.md) are implemented: last-step
+optimization contradictions, banner and diagnostic matching, directory
+selection, and single-file rollback. The software is `0.5.3`; exchange schema
+`0.1.0` and exit-code meanings are unchanged. The observation contract documents
+which verdicts and directory-selection outcomes can change. Whole-file memory
+use remains [PERF-1](roadmap.md#review-follow-up-backlog); **AGENT-1** is still next.
+
+### Recorded 0.5.3 closeout checks (Linux)
+
+- Python 3.12.16 full environment (with Matplotlib and Rich): **844** unit tests
+  passed with **0** skips (exit `0`); `compileall` with a temporary
+  `PYTHONPYCACHEPREFIX`, `cp2kkit --version` (`cp2kkit 0.5.3`), and
+  `scripts/check_packaging.py --metadata-only` passed.
+- Python 3.14.10 core-only environment (no Matplotlib or Rich): **844** unit
+  tests run, **838** passed and **6** optional Matplotlib tests skipped
+  (exit `0`); `compileall` with a temporary `PYTHONPYCACHEPREFIX` and
+  `cp2kkit --version` (`cp2kkit 0.5.3`) passed.
+- Offline packaging (`scripts/check_packaging.py --run-sdist-tests --json`,
+  Python 3.14.10): passed (exit `0`). Built `cp2kkit-0.5.3.tar.gz` (**204**
+  members, including `docs/known-issue-fixes.md` and
+  `src/cp2kkit/output_records.py`) and `cp2kkit-0.5.3-py3-none-any.whl`
+  (**57** members), passed extracted-sdist `unittest`, and passed all **9**
+  isolated clean-venv smoke checks (`pip`).
+- Maintained-text checks (`tests.test_project_text`), `git diff --check`, and a
+  local Markdown link audit across **51** maintained Markdown files passed
+  (**0** broken file links, **0** broken anchors).
+- **Not locally verified in this closeout:** Python `3.10`/`3.11`/`3.13`
+  interpreters, Ruff/mypy execution, real CP2K or external Shermo execution,
+  and PyPI publication.
+
+## Previous documentation baseline: 0.5.2
 
 DOC-1 is the documentation stage of the
 [0.5.x release sequence](roadmap.md#planned-05x-release-sequence). It organizes

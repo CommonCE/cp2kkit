@@ -8,6 +8,24 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.5.3
+
+- Fail GEO_OPT/CELL_OPT text quality when a printed `NO` on the last step with
+  criteria contradicts the completion marker, even if aggregate flags are
+  still null. Preserve the individual evidence line and the geometry observation.
+- Require complete start/end banner records rather than marker substrings.
+  Recognize diagnostic headers, including CP2K `[ABORT]`, without treating
+  project names or words in warning messages as fatal diagnostics.
+- Exclude start-marker-only wrapper logs from directory discovery. Explicit
+  `--project` selection reports and skips unreadable candidates; direct parsing
+  of a damaged file still fails, and readable ambiguity is not resolved silently.
+- Check inode ownership during exception rollback of exclusive single-file
+  outputs, including report JSON and generated-input sidecars. Preserve a
+  replacement already present at cleanup without masking the original error.
+- Keep exchange schema `0.1.0`, existing CLI exit-code meanings and generator
+  settings. These fixes cover observation and filesystem behavior, not native
+  execution or scientific validation.
+
 ## 0.5.2
 
 - Complete DOC-1: organize `README.md` by workflow and focus `docs/roadmap.md`

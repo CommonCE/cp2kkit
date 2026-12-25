@@ -1,4 +1,4 @@
-# cp2kkit v0.5.2 architecture
+# cp2kkit v0.5.3 architecture
 
 ## Design principles
 
@@ -121,9 +121,9 @@ or private consumer model; executable baselines remain consumer-independent.
 
 ```text
 cli.py
- |-- discovery.py -- io.py / errors.py
- |-- parser.py ----- models.py / io.py / output_settings.py
- |-- quality.py ---- models.py (facts -> rules)
+ |-- discovery.py -- io.py / errors.py / output_records.py
+ |-- parser.py ----- models.py / io.py / output_records.py / output_settings.py
+ |-- quality.py ---- models.py / output_records.py (facts -> rules)
  |-- export.py ----- structure.py / io.py / models.py / quality.py (shared structure export/CSV)
  |-- structure.py -- models.py / io.py (independent geometry)
  |-- plot.py ------- export.py / quality.py / optional matplotlib
@@ -226,7 +226,9 @@ output/directory -> deterministic selection -> line format matching -> Run/Segme
                                                                      `-> PNG/data CSV/manifest
 ```
 
-- Start markers/non-increasing optimization/MD steps split segments.
+- `output_records.py` shares CP2K record signatures across discovery, parsing
+  and quality. Full start banners and non-increasing optimization/MD steps
+  split segments; full end banners record completion, not process exit.
 - Energies retain record indices and nullable calculation steps.
 - ENERGY records accept explicit `[a.u.]` or `[hartree]` labels (case-insensitive);
   both are stored as hartree without numerical conversion. Other units remain
@@ -255,7 +257,9 @@ output/directory -> deterministic selection -> line format matching -> Run/Segme
 Positive quality requires normal completion, final electronic convergence, SCF
 convergence associated with the final energy, an energy, supported run type, and
 no errors/historical SCF failures. GEO_OPT/CELL_OPT also need geometry success evidence.
-Maximum-step failures override generic geometry-end markers.
+Maximum-step failures override generic geometry-end markers. An explicit `NO`
+flag on the last step with criteria blocks positive quality even when incomplete
+flags leave the aggregate null.
 
 ## Structure pipeline
 

@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from .errors import KitError, OutputExists, ParseError
@@ -29,6 +29,13 @@ def json_text(data):
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
 
 
+def _unlink_owned(path, dev, ino):
+    with suppress(FileNotFoundError):
+        stat = path.lstat()  # Do not follow a replacement symlink.
+        if (stat.st_dev, stat.st_ino) == (dev, ino):
+            path.unlink()
+
+
 @contextmanager
 def new_file(path, binary=False):
     """Never truncate an existing file; clean up our own partial output on error."""
@@ -39,12 +46,25 @@ def new_file(path, binary=False):
         raise OutputExists(f"Refusing to overwrite: {path}") from exc
     except OSError as exc:
         raise KitError(f"Cannot create {path}: {exc}") from exc
+    identity = guard = None
     try:
-        with stream:
-            yield stream
+        identity = os.fstat(stream.fileno())
+        # Keep the inode alive even if the caller closes the stream before
+        # a later publication step fails (e.g. the generated-input sidecar).
+        guard = os.dup(stream.fileno())
+        yield stream
+        stream.close()
     except BaseException:
-        path.unlink(missing_ok=True)
+        with suppress(OSError):
+            stream.close()
+        if identity is not None:
+            with suppress(OSError):
+                _unlink_owned(path, identity.st_dev, identity.st_ino)
         raise
+    finally:
+        if guard is not None:
+            with suppress(OSError):
+                os.close(guard)
 
 
 @contextmanager
@@ -84,12 +104,7 @@ def staged_files(paths):
             published.append((path, identity.st_dev, identity.st_ino))
     except BaseException:
         for path, dev, ino in reversed(published):
-            try:
-                stat = path.lstat()
-                if (stat.st_dev, stat.st_ino) == (dev, ino):
-                    path.unlink()
-            except FileNotFoundError:
-                pass
+            _unlink_owned(path, dev, ino)
         raise
     finally:
         for stream in streams:

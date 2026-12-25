@@ -44,6 +44,17 @@ Source-tree equivalent: `PYTHONPATH=src python -m cp2kkit ...`.
 Parse command success means export succeeded, not calculation convergence.
 `report --strict` returns 7 when supported text-quality checks do not pass.
 
+Directory discovery and resolution scan immediate `.out` and `.log` files in
+sorted order. A candidate needs a `CP2K|` or `ENERGY| Total FORCE_EVAL` record at
+the start of a line (apart from indentation); a start banner alone is insufficient.
+`discover` and unqualified directory selection (including in the TUI) still raise
+on read or decode failures. Explicit `--project` / `resolve_output(dir, project)`
+selects among readable files, logging each skipped read/decode error (CLI stderr,
+not report JSON). Conflicting project names anywhere in a readable candidate or
+multiple matching outputs remain ambiguity errors (exit 3). No matching readable
+output is a usage error (exit 2). A directly selected file still fails on read
+or decode errors (exit 2 or 4 respectively).
+
 ```python
 from cp2kkit.parser import parse_output
 from cp2kkit.quality import quality_report
@@ -104,6 +115,10 @@ substitute example values:
   positive quality: ambiguous summaries now block energy_usable; SCF evidence
   consumed by a damaged record is not reused; damaged records after termination
   belong to a new incomplete segment.
+- Software 0.5.3 tightens start/end banner and diagnostic recognition, rejects
+  explicit last-step `NO` contradictions even with null aggregates, and changes
+  explicit directory selection as described above. Previously exported verdicts
+  can differ when reparsed; field types and schema version are unchanged.
 
 ## Selected field types and index conventions
 
@@ -200,6 +215,14 @@ records geometry=false even if a generic completion line also appears. Historica
 SCF failures remain visible and block positive quality. No energy => observation
 null, independent of termination/convergence markers.
 
+Start/end observations require full `PROGRAM STARTED AT` / `PROGRAM ENDED AT`
+records with a `YYYY-MM-DD HH:MM:SS[.fraction]` timestamp, optionally preceded by
+stars; the literal `synthetic` payload is supported for tests. Prose mentions and
+truncated banners are not observations. Quality considers recognized `ERROR` and
+`ABORT` diagnostic headers fatal, including after an end marker. `WARNING`
+headers are retained without inferring fatal severity from their message text.
+This is not a complete classifier for scheduler or runtime diagnostics.
+
 Quality `passed` means only the supported text rules passed; it does not certify
 final-state ordering, method choice, physical model, numerical convergence studies
 or chemical correctness. Process `exit_status` remains null. Neither PROGRAM ENDED
@@ -240,10 +263,13 @@ or when a pressure criterion is present. With all required flags observed,
 either aggregate is true only if each required flag is true. Quality adds
 `optimization_step_count` and `last_optimization_criteria` (last step with any
 criterion, which can differ from `last_optimization_step`). Malformed records
-block `passed`; a false aggregate on that last criteria step contradicts a
-successful geometry marker and makes segment quality `failed`. All-YES flags
-alone do not establish completion, SCF convergence, geometry convergence or a
-supported total energy. Outputs without criteria keep prior quality judgments.
+block `passed`. For GEO_OPT/CELL_OPT, any explicit `NO` on the last step with
+criteria contradicts a successful geometry marker and makes segment quality
+`failed` even when aggregate flags are null. The report includes the original
+flag line in `evidence`; `geometry_converged` still records the marker. Earlier
+steps' flags do not determine this verdict. All-YES flags alone do not establish
+completion, SCF convergence, geometry convergence or a supported total energy.
+Outputs without criteria keep prior quality judgments.
 
 ```bash
 cp2kkit plot opt.out --kind convergence -o criteria.png

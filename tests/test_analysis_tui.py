@@ -83,6 +83,24 @@ class AnalysisMenuTests(unittest.TestCase):
             self.assertNotIn('Plot kind', log)
         self.assertEqual(set(self.root.iterdir()), before | {second})
 
+    def test_parse_directory_ignores_wrapper_and_exports_quality_failure(self):
+        text = ('PROGRAM STARTED AT synthetic\nCP2K| version string: synthetic\n'
+                'GLOBAL| Project name error\nGLOBAL| Run type GEO_OPT\n'
+                'OPTIMIZATION STEP: 1\nSCF run converged in 5 steps\n'
+                'ENERGY| Total FORCE_EVAL ( QS ) energy [a.u.] -1.0\n'
+                'OPT| Maximum gradient is converged NO\nGEOMETRY OPTIMIZATION COMPLETED\n'
+                'PROGRAM ENDED AT synthetic\n')
+        self.output.write_text(text)
+        (self.root/'scheduler.log').write_text('PROGRAM STARTED AT synthetic\nWrapper\n')
+        export = self.root/'report.json'
+        log = self.session('5', '2', self.root, 'j', export, 'back', '0')
+        self.assertIn('project: error', log)
+        data = json.loads(export.read_text())
+        self.assertFalse(data['segments'][0]['diagnostics'])
+        self.assertEqual(data['quality']['segments'][0]['status'], 'failed')
+        self.assertIsNone(data['quality']['segments'][0]['last_optimization_criteria']['all_observed_converged'])
+        self.assertEqual(self.output.read_text(), text)
+
     @unittest.skipUnless(find_spec('matplotlib'), 'matplotlib optional')
     def test_plot_energy_default_and_scf_and_sidecar_collision(self):
         for kind in ('energy', 'scf'):

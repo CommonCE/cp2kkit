@@ -63,11 +63,19 @@ class ParserTests(unittest.TestCase):
     def test_concatenated_programs(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "both.out"
-            path.write_text((FIXTURES / "normal.out").read_text() * 2)
-            run = parse_output(path)
-            self.assertEqual(len(run.segments), 2)
-            self.assertIn("software_version", run.segments[1].settings)
-            self.assertEqual(run.segments[0].settings["software_version"]["source"]["line"], 1)
+            text = (FIXTURES / "normal.out").read_text()
+            truncated = text.replace(' PROGRAM ENDED AT 2026-01-01 00:00:03',
+                                     'No PROGRAM ENDED AT marker was written')
+            for second, completed in ((text, True), (truncated, False)):
+                with self.subTest(completed=completed):
+                    path.write_text(text + second)
+                    run = parse_output(path)
+                    self.assertEqual([s.completed for s in run.segments], [True, completed])
+                    self.assertEqual([s.started for s in run.segments], [True, True])
+                    self.assertIn('software_version', run.segments[1].settings)
+                    self.assertEqual(run.segments[0].settings['software_version']['source']['line'], 1)
+                    self.assertEqual([s['status'] for s in quality_report(run)['segments']],
+                                     ['passed', 'passed' if completed else 'incomplete_or_unknown'])
 
     def test_deterministic_and_source_line(self):
         path = FIXTURES / "normal.out"
@@ -199,9 +207,12 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_two_names_in_one_file(self):
         with tempfile.TemporaryDirectory() as directory:
-            (Path(directory)/"both.out").write_text("CP2K|\nGLOBAL| Project name a\nGLOBAL| Project name b")
-            with self.assertRaises(AmbiguousProject):
+            text = (FIXTURES / "normal.out").read_text()
+            (Path(directory)/"both.out").write_text(text + '\n'*1000 + 'GLOBAL| Project name other\n')
+            with self.assertRaisesRegex(AmbiguousProject, 'Multiple project names'):
                 discover(directory)
+            with self.assertRaisesRegex(AmbiguousProject, 'Multiple project names'):
+                resolve_output(directory, 'demo')
 
 
 class StructureTests(unittest.TestCase):
@@ -322,6 +333,71 @@ class CLITests(unittest.TestCase):
                 (Path(directory)/name).write_text((FIXTURES/"normal.out").read_text())
             self.assertEqual(self.invoke(["parse", directory])[0], 3)
 
+    def test_strict_report_requires_a_complete_end_record(self):
+        body = (FIXTURES / 'normal.out').read_text().rsplit(' PROGRAM ENDED AT', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'sample.out'
+            for end, completed in (
+                ('No PROGRAM ENDED AT marker was written', False),
+                ('PROGRAM ENDED AT', False),
+                ('PROGRAM ENDED AT 2026-01-01 00:00', False),
+                ('PROGRAM ENDED AT synthetic is not a real marker', False),
+                ('PROGRAM ENDED AT synthetic', True),
+                (' PROGRAM ENDED AT 2026-01-01 00:00:03', True),
+                ('  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:03.123', True),
+            ):
+                with self.subTest(end=end):
+                    path.write_text(body + end + '\n')
+                    code, out, _ = self.invoke(['report', str(path), '--strict'])
+                    self.assertEqual(code, 0 if completed else 7)
+                    report = json.loads(out)
+                    self.assertIs(report['segments'][0]['completed'], completed)
+                    self.assertIsNone(report['exit_status'])
+
+    def test_diagnostic_severity_comes_from_the_record_header(self):
+        text = (FIXTURES / 'normal.out').read_text().replace('Project name demo', 'Project name error')
+        warning = ' *** WARNING in synthetic: error estimate or ABORT threshold ***'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'sample.out'
+            for diagnostic, code in (('', 0), (warning, 0), (' *** ERROR: synthetic failure', 7),
+                                     (' * [ABORT]                                                                    *', 7)):
+                with self.subTest(diagnostic=diagnostic):
+                    path.write_text(text + diagnostic + '\n')
+                    strict, out, _ = self.invoke(['report', str(path), '--strict'])
+                    self.assertEqual(strict, code)
+                    seg = json.loads(out)['segments'][0]
+                    self.assertTrue(seg['completed'])
+                    records = parse_output(path).segments[0].diagnostics
+                    self.assertEqual([(e.line, e.text) for e in records],
+                                     [(len(text.splitlines())+1, diagnostic)] if diagnostic else [])
+                    for record in records:
+                        self.assertIn(record.__dict__, seg['evidence'])
+
+    def test_directory_report_skips_wrapper_and_scopes_read_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root/'run.out'
+            output.write_bytes((FIXTURES / 'normal.out').read_bytes())
+            (root/'scheduler.log').write_text('PROGRAM STARTED AT synthetic\nWrapper mentions CP2K| but is not CP2K\n')
+            code, out, _ = self.invoke(['discover', directory])
+            self.assertEqual(code, 0)
+            self.assertEqual([p['name'] for p in json.loads(out)['projects']], ['demo'])
+            self.assertEqual(self.invoke(['report', directory, '--strict'])[0], 0)
+            damaged = root/'damaged.log'
+            damaged.write_bytes(b'\xff')
+            with self.assertLogs('cp2kkit.discovery', level='WARNING') as warnings:
+                self.assertEqual(resolve_output(root, 'demo'), output)
+            self.assertIn('Not UTF-8 text: '+str(damaged), warnings.output[0])
+            code, out, err = self.invoke(['report', directory, '--project', 'demo', '--strict'])
+            self.assertEqual(code, 0, err)
+            self.assertIn('Not UTF-8 text: '+str(damaged), err)
+            self.assertEqual(json.loads(out), quality_report(parse_output(output)))
+            self.assertEqual(self.invoke(['report', directory, '--strict'])[0], 4)
+            self.assertEqual(self.invoke(['discover', directory])[0], 4)
+            self.assertEqual(self.invoke(['report', str(damaged), '--strict'])[0], 4)
+            (root/'second.out').write_bytes(output.read_bytes())
+            self.assertEqual(self.invoke(['report', directory, '--project', 'demo', '--strict'])[0], 3)
+
     def test_csv_quality_metadata_and_no_source_changes(self):
         source = FIXTURES / "unconverged.out"
         original = source.read_bytes()
@@ -370,6 +446,34 @@ class CLITests(unittest.TestCase):
                     stream.write("partial")
                     raise RuntimeError("test")
             self.assertFalse(path.exists())
+
+    def test_new_file_rollback_preserves_replacement_and_original_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'report.json'
+            replacement = path.with_suffix('.tmp')
+            error = OSError('original write error')
+            with self.assertRaises(OSError) as caught:
+                with new_file(path) as stream:
+                    stream.write('partial')
+                    stream.close()
+                    replacement.write_text('other writer')
+                    replacement.replace(path)
+                    raise error
+            self.assertIs(caught.exception, error)
+            self.assertEqual(path.read_text(), 'other writer')
+            code, _, _ = self.invoke(['report', str(FIXTURES/'normal.out'), '-o', str(path)])
+            self.assertEqual(code, 5)
+            self.assertEqual(path.read_text(), 'other writer')
+
+    def test_new_file_cleanup_error_does_not_mask_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'report.json'
+            error = OSError('original write error')
+            with self.assertRaises(OSError) as caught, patch.object(Path, 'unlink', side_effect=PermissionError):
+                with new_file(path) as stream:
+                    stream.write('partial')
+                    raise error
+            self.assertIs(caught.exception, error)
 
     def test_invalid_plot_kind_raises_before_dependency_or_publication(self):
         run = parse_output(FIXTURES/'normal.out')

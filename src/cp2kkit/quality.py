@@ -2,26 +2,30 @@
 import re
 
 from .models import OPTIMIZATION_CRITERIA, SCHEMA_VERSION
+from .output_records import diagnostic_kind
 
 
 def _last_criteria(segment):
     for opt in reversed(segment.optimization_steps):
         criteria = {}
+        negative = []
         for name in OPTIMIZATION_CRITERIA:
             criterion = getattr(opt, name)
             if criterion is not None:
                 criteria[name] = {key: getattr(criterion, key) for key in ("value", "limit", "unit", "converged")}
+                if criterion.converged is False:
+                    negative.append(criterion)
         if criteria:
-            return {"step": opt.step, "all_cartesian_converged": opt.all_cartesian_converged,
-                    "all_observed_converged": opt.all_observed_converged, "criteria": criteria}
-    return None
+            return ({"step": opt.step, "all_cartesian_converged": opt.all_cartesian_converged,
+                     "all_observed_converged": opt.all_observed_converged, "criteria": criteria}, negative)
+    return None, []
 
 
 def quality_report(run):
     reports = []
     for segment in run.segments:
         reasons = []
-        fatal = [d for d in segment.diagnostics if re.search(r"\b(?:ERROR|ABORT)\b", d.text, re.I)]
+        fatal = any(diagnostic_kind(d.text) in {"ERROR", "ABORT"} for d in segment.diagnostics)
         needs_geometry = segment.run_type in {"GEO_OPT", "CELL_OPT"}
         supported = segment.run_type in {"ENERGY", "ENERGY_FORCE", "GEO_OPT", "CELL_OPT"}
         if not segment.completed:
@@ -42,13 +46,14 @@ def quality_report(run):
             reasons.append("No supported total-energy record")
         if segment.unparsed_energy_records:
             reasons.append("Unsupported/malformed total-energy record in segment")
-        last_criteria = _last_criteria(segment)
+        last_criteria, negative_criteria = _last_criteria(segment)
         if segment.unparsed_optimization_records:
             reasons.append("Unsupported or malformed optimization criteria record in segment")
-        contradicted = (needs_geometry and segment.geometry_converged is True and last_criteria is not None
-                        and last_criteria["all_observed_converged"] is False)
+        contradicted = needs_geometry and segment.geometry_converged is True and bool(negative_criteria)
+        contradiction_evidence = []
         if contradicted:
             reasons.append("Observed optimization criteria are not converged despite completion marker")
+            contradiction_evidence = [c.converged_source for c in negative_criteria if c.converged_source is not None]
         if not supported:
             reasons.append("Run type is unknown or outside the v0.1 quality rules")
         if fatal:
@@ -69,7 +74,8 @@ def quality_report(run):
                 "value": segment.final_energy.value, "unit": segment.final_energy.unit,
                 "source": segment.final_energy.source.__dict__},
             "evidence": [e.__dict__ for e in segment.evidence + segment.diagnostics
-                         + segment.unparsed_energy_records + segment.unparsed_optimization_records],
+                         + segment.unparsed_energy_records + segment.unparsed_optimization_records
+                         + contradiction_evidence],
             "optimization_step_count": len(segment.optimization_steps),
             "last_optimization_criteria": last_criteria,
         })
