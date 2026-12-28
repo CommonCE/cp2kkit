@@ -158,6 +158,7 @@ class PackagingWorkflowTests(unittest.TestCase):
         self.assertIn('".[plot,ui]"', jobs["extras"])
         self.assertIn("unittest discover -s tests", jobs["extras"])
         self.assertIn('".[mcp]"', jobs["mcp"])
+        self.assertIn("tests.test_agent2", jobs["mcp"])
         self.assertIn("tests.test_mcp_server", jobs["mcp"])
         self.assertIn("cp2kkit-mcp --version", jobs["mcp"])
         self.assertIn("scripts/check_packaging.py --run-sdist-tests", jobs["packaging"])

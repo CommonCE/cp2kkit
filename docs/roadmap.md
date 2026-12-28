@@ -1,6 +1,6 @@
 # Development status and next steps
 
-Current software: **0.5.5**; schema: **0.1.0**.
+Current software: **0.6.0**; schema: **0.1.0**.
 
 The [README](../README.md) is the workflow guide; the [contracts](contracts.md)
 are the reference for public interfaces. This roadmap distinguishes shipped
@@ -21,10 +21,25 @@ Historical checks are not current totals or general CP2K certification.
 | Vibrations and thermochemistry | CP2K 2026.2 molecular and periodic partial-Hessian observation; explicit external Shermo 2.6.2 or read-only import | Not full periodic phonons or an internal thermal model; separate reference-state and convergence validation |
 | Companion viewer | Optional explicit X11 and bounded headless PNG workflows | Supported flags depend on the companion version; no general interactive rendering validation |
 | Packaging and CI | Core-only and extras CI definitions, offline sdist/wheel audit and clean-venv smoke workflow | Not publication or a project licensing decision; see historical checks for actual coverage |
-| Agent and MCP | Optional read-only local stdio MCP server (`cp2kkit-mcp`, AGENT-1): `cp2kkit_discover`, `cp2kkit_parse_output`, `cp2kkit_assess_quality` over Linux `dir_fd`/`O_NOFOLLOW` workspace and isolated worker | Linux local stdio only; no generation, execution, HTTP transport, or unverified third-party host integration; AGENT-2 and AGENT-3 remain unassigned |
+| Agent and MCP | Optional local stdio MCP server (`cp2kkit-mcp`, AGENT-1/AGENT-2, tool contract `1.1.0`): 7 read-only tools by default (`discover`, `parse_output`, `assess_quality`, `inspect_structure`, `parse_vibration`, `check_cube`, `preview_input`) plus opt-in `--allow-publish` exclusive `publish_input` and optional `--cp2k-data-dir` over Linux `dir_fd`/`O_NOFOLLOW` and isolated worker | Linux local stdio only; no execution, deletion, overwrite, HTTP transport, or unverified third-party host integration; AGENT-3 remains unassigned |
 
-## Recent 0.5.x milestones
+## Recent 0.5.x–0.6.x milestones
 
+- **0.6.0 — Track 2: ARC-3 generator decoupling and AGENT-2 MCP expansion:**
+  Decouple input generation (`inputgen.py`, `xtb.py`, `density_workflow.py`)
+  into read-only validated plans (`prepare_input`), deterministic rendering
+  (`render_input`), schema `0.1.0` manifest assembly (`build_manifest`), and
+  protected publication (`plan_output_files`, `protected_source_paths`,
+  `publish_input`), keeping `generate_input` / `write_input` signatures and
+  outputs byte-identical and switching `input_editor.py` draft validation to
+  `prepare_input`. Deliver **AGENT-2** (`tool-contract 1.1.0`, backward-compatible
+  with `1.0.0`): extend read-only MCP coverage (`cp2kkit_inspect_structure`,
+  `cp2kkit_parse_vibration`, `cp2kkit_check_cube` with 64 MiB / 2,000,000-voxel
+  streaming caps), add zero-write `cp2kkit_preview_input`, add opt-in
+  (`--allow-publish`) strictly exclusive `cp2kkit_publish_input` with pre-publish
+  source/data re-verification and inode-ownership-aware rollback, and support
+  optional operator-pinned read-only `--cp2k-data-dir` without leaking host
+  paths. Core remains pure Python stdlib; exchange schema stays `0.1.0`.
 - **0.5.5 — Track 1 hardening, PERF-1, and ROB-1:** Harden CP2K `(6E13.5E3)`
   fixed-width scalar CUBE parsing (trailing spaces, processor-optional leading
   zero, strict validation, and end-to-end regressions across `cube-check`,
@@ -129,19 +144,26 @@ PyPI publication, or native CP2K certification are implied.
    host smoke checklist in [Agent MCP contract](agent-mcp-contract.md). Recording
    actual third-party MCP host smoke runs remains incremental.
 
-### Track 2: Generator decoupling and Agent preview/generation (`0.6.0` candidate)
+### Track 2: Generator decoupling and Agent preview/generation (`0.6.0`, completed)
 
-1. **Advance `ARC-3` incrementally.** Separate `inputgen.py` validation and
-   data resolution (producing a read-only validated plan) from deterministic
-   rendering, manifest assembly, and protected publication, while keeping
-   `generate_input` signatures and byte-identical outputs. Complete this before
-   large Track 3 feature additions so new workflows compose cleanly.
-2. **Deliver `AGENT-2`.** Extend read-only MCP coverage (structure, vibration,
-   and bounded CUBE metadata/statistics) and add strictly separated preview
-   (zero filesystem writes) and protected publication tools (rechecking source
-   identity, rejecting existing targets by default, ownership-aware rollback).
-   Exclude arbitrary shell commands, CP2K/Shermo execution, scheduler actions,
-   and deletion.
+1. **Advance `ARC-3` incrementally (completed in `0.6.0`).** Separated
+   `inputgen.py`, `xtb.py`, and `density_workflow.py` validation and data
+   resolution (`prepare_input` returning frozen `DFTInputPlan`, `XTBInputPlan`,
+   or `DensityDifferencePlan`) from deterministic rendering (`render_input`),
+   manifest assembly (`build_manifest`), and protected publication
+   (`plan_output_files`, `protected_source_paths`, `publish_input`), while
+   keeping `generate_input` / `write_input` signatures and outputs byte-identical
+   and moving `input_editor.py` draft checks onto `prepare_input`.
+2. **Deliver `AGENT-2` (completed in `0.6.0`).** Extended read-only MCP
+   coverage (`cp2kkit_inspect_structure`, `cp2kkit_parse_vibration`, bounded
+   streaming `cp2kkit_check_cube` at 64 MiB / 2,000,000 voxels) and added
+   strictly separated zero-write `cp2kkit_preview_input` and opt-in
+   (`--allow-publish`) exclusive `cp2kkit_publish_input` (rechecking source and
+   pinned `--cp2k-data-dir` identity before linking, refusing existing targets,
+   and performing inode-ownership-aware rollback without promising crash-atomic
+   multi-file writes). Upgraded MCP tool contract to `1.1.0` while keeping all
+   three AGENT-1 tools backward-compatible and excluding arbitrary shell,
+   CP2K/Shermo/viewer execution, scheduler actions, and deletion.
 
 ### Track 3: Self-contained CP2K workflow waves (`0.6.1+` / `0.7.x`)
 
@@ -177,8 +199,9 @@ solvation, or `ADDED_MOS` settings to make an option succeed.
 
 ## Planned Agent integration and optional MCP support
 
-**AGENT-1 completed in 0.5.4** (see the [Agent MCP contract](agent-mcp-contract.md)).
-**AGENT-2** and **AGENT-3** remain unassigned and unimplemented.
+**AGENT-1 completed in 0.5.4** and **AGENT-2 completed in 0.6.0** (see the
+[Agent MCP contract](agent-mcp-contract.md)).
+**AGENT-3** remains unassigned and unimplemented.
 Producer tests and official Python SDK smoke tests do not establish unverified
 third-party host integration or downstream consumer compatibility.
 
@@ -204,7 +227,7 @@ stay with consumers; see the
 | Stage | Planned scope | Acceptance boundary |
 |---|---|---|
 | AGENT-1: contracts and read-only MVP (completed in 0.5.4) | Define stable tool/error contracts (`1.0.0`); expose discovery, parsing and quality assessment through optional local stdio (`cp2kkit-mcp`) | Verified tool discovery, request/result schemas, ambiguity, malformed/truncated outputs, Linux workspace boundary, non-TTY operation, protocol-only stdout, and official Python SDK client smoke. Third-party host integration remains unverified until separately tested. |
-| AGENT-2: preview and protected generation | Add inspection, validation/preview and explicit publication; advance ARC-3 incrementally | Preview creates no files; preserve CLI/TUI defaults and semantics. Reject existing Agent targets by default; define any authorized replacement separately. Test collisions, source changes, repeated calls, interruption and rollback. |
+| AGENT-2: preview and protected generation (completed in 0.6.0) | Extend read-only inspection (`inspect_structure`, `parse_vibration`, bounded `check_cube`), add zero-write `preview_input` and opt-in (`--allow-publish`) exclusive `publish_input` with optional `--cp2k-data-dir` (`1.1.0`), advancing ARC-3 | Verified zero-write preview, core parity, default read-only gating (`write_disabled`), exclusive target refusal (`output_exists`), source/data identity rechecks (`source_changed`), inode-ownership-aware rollback, unsupported-hard-link diagnostics, and host-path redaction. Third-party host integration remains unverified until separately tested. |
 | AGENT-3: capabilities and deployment adapters | Derive capabilities from shared registries; consider remote transport only when needed | Report target/task/build/data limits and validation levels. Check workspace isolation, bounds, authentication/authorization and audit requirements per deployment. No private IDs or persistence in the core contract. |
 
 AGENT-1 does not require a full ARC-3 refactor. Structure export and CUBE checks
@@ -256,7 +279,7 @@ findings, reproduction cases and the 0.5.3 behavior.
 |---|---|---|
 | ROB-1 | Improve unsupported-hard-link diagnostics and filesystem-specific tests (completed in 0.5.5) | Current temporary files are beside each target; unsupported-hard-link errnos (`EOPNOTSUPP`/`ENOTSUP`/`ENOSYS`/`EPERM`/`EXDEV`/`EMLINK`) raise a clear `KitError` (CLI exit 2) with ownership-aware rollback and temp cleanup, without falling back to copy/overwrite. |
 | ARC-2 | Clarify field/navigation/editor module responsibilities | Keep public run_interactive compatibility while extracting useful shared pieces. Renaming alone is not a priority; ignored bytecode is not a tracked-source defect. Preserve all menu IDs/navigation. |
-| ARC-3 | Separate generator validation/resolution, rendering and manifest assembly | Keep generate_input's public signature and one authoritative CLI/TUI implementation. A validated intermediate state should not require text/manifest construction. Preserve physics, effective settings, text hashes, determinism and exclusive writers; compare old/new outputs before migration. |
+| ARC-3 | Separate generator validation/resolution, rendering and manifest assembly (completed in 0.6.0) | `prepare_input` produces frozen `DFTInputPlan` / `XTBInputPlan` / `DensityDifferencePlan` without rendering text or building manifests; `render_input`, `build_manifest`, `plan_output_files`, `protected_source_paths`, and `publish_input` compose cleanly while preserving `generate_input` / `write_input` signatures, physics, text hashes, determinism, and byte-identical outputs. |
 | PERF-1 | Stream large output/restart reads and discovery (completed in 0.5.5) | Bounded streaming in `io.py`, `discovery.py`, `parser.py`, `trajectory.py`, and `thermochemistry.py` preserves full-byte SHA-256, strict UTF-8, evidence line numbers, segmentation, malformed/truncated diagnostics, full-file multi-project scans, `read_text`, and AGENT-1 parity. |
 | MNT-1 | Consider smaller CubeReader header/interpretation units when needed | Preserve bounded streaming, explicit unit/meaning assertions and source identity checks. Exhaustive semantics tests should precede extraction; no inference from magnitudes/charges. |
 | MNT-2 | Share only truly common numeric conversion primitives | structure_formats already reuses structure.floats. Preserve context-specific errors, integer rules, Fortran exponents, finite checks and CIF uncertainty handling; avoid a permissive universal parser. |

@@ -50,6 +50,7 @@ ENTRIES = (
     MenuEntry(210, 'cell', 'Orthorhombic cell override [angstrom]'),
     MenuEntry(211, 'periodic', 'Periodicity', (-7,)),
     MenuEntry(212, 'vacuum', 'Isolated box padding [angstrom]'),
+    MenuEntry(214, 'poisson_solver', 'Poisson solver'),
     MenuEntry(220, 'basis', 'Basis set', (2,)),
     MenuEntry(221, 'basis_overrides', 'Element basis overrides'),
     MenuEntry(223, 'aux_basis', 'AUX_FIT basis and explicit files'),

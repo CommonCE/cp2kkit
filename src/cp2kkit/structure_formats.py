@@ -33,8 +33,7 @@ def cell_from_parameters(lengths, angles):
     return cell
 
 
-def read_gjf(path):
-    text, source = read_text(path)
+def read_gjf_text(text, source):
     lines = text.splitlines()
     if any(line.strip().lower() == '--link1--' for line in lines):
         raise ParseError("Multiple Gaussian Link1 jobs are unsupported")
@@ -97,8 +96,12 @@ def read_gjf(path):
     return Structure(symbols, positions, vectors or None, [bool(vectors)]*3, source)
 
 
-def read_poscar(path):
+def read_gjf(path):
     text, source = read_text(path)
+    return read_gjf_text(text, source)
+
+
+def read_poscar_text(text, source):
     lines = text.splitlines()
     if len(lines) < 8:
         raise ParseError("Truncated POSCAR")
@@ -158,6 +161,11 @@ def read_poscar(path):
     return Structure([s for s, n in zip(species, counts) for _ in range(n)], positions, cell, [True]*3, source)
 
 
+def read_poscar(path):
+    text, source = read_text(path)
+    return read_poscar_text(text, source)
+
+
 def cif_number(token):
     return floats([re.sub(r'(?<=\d)\(\d+\)(?=([eE][+-]?\d+)?$)', '', token)])[0]
 
@@ -184,8 +192,7 @@ def symmetry_coordinate(expression, point):
     return result % 1.
 
 
-def read_cif(path):
-    text, source = read_text(path)
+def read_cif_text(text, source):
     # Preserve semicolon-delimited metadata as one quoted token.
     rows, multiline = [], None
     for row in text.splitlines():
@@ -291,3 +298,8 @@ def read_cif(path):
         raise ParseError("No CIF atoms")
     source = {**source, 'symmetry_operations': [','.join(op) for op in operations], 'symmetry_expanded': True}
     return Structure(symbols, positions, cell, [True]*3, source)
+
+
+def read_cif(path):
+    text, source = read_text(path)
+    return read_cif_text(text, source)

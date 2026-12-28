@@ -32,7 +32,7 @@ class ADMMTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.source = self.root/'water.xyz'
-        self.source.write_text('3\ninvented fixture\nO 0 0 0\nH 1 0 0\nH 0 1 0\n')
+        self.source.write_text('3\ninvented fixture\nO 7 7 7\nH 8 7 7\nH 7 8 7\n')
         self.water = read_structure(self.source)
         self.data = self.root/'synthetic data'
         self.data.mkdir()
@@ -116,8 +116,9 @@ class ADMMTests(unittest.TestCase):
     def test_hfx_operator_parameters_unchanged_by_admm(self):
         for functional, periodic in (('PBE0', 'NONE'), ('PBE0', 'XYZ'), ('HSE06', 'NONE'), ('HSE06', 'XYZ')):
             with self.subTest(f=functional, pbc=periodic):
-                _, base = self.generate(admm=False, functional=functional, periodic=periodic, cell=(14., 15., 16.))
-                _, aux = self.generate(functional=functional, periodic=periodic, cell=(14., 15., 16.))
+                cell = (14., 14., 14.) if periodic == 'NONE' else (14., 15., 16.)
+                _, base = self.generate(admm=False, functional=functional, periodic=periodic, cell=cell)
+                _, aux = self.generate(functional=functional, periodic=periodic, cell=cell)
                 expected = dict(base['method_profile']['hfx'], admm=True)
                 self.assertEqual(aux['method_profile']['hfx'], expected)
                 self.assertEqual(aux['method_profile']['xc_parameters'], base['method_profile']['xc_parameters'])

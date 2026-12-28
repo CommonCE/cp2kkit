@@ -1,4 +1,4 @@
-# Development handoff: 0.5.5 and follow-up priorities
+# Development handoff: 0.6.0 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**.
 
@@ -17,7 +17,124 @@ and historical validation evidence separate from current checks.
 3. Use the [history index](history/README.md) for closed milestones and their
    evidence; historical test counts are not current totals.
 
-## Current handoff: 0.5.5
+## Current handoff: 0.6.0
+
+**Track 2 (ARC-3 generator decoupling and AGENT-2 MCP expansion)** is
+implemented in software `0.6.0`. MCP tool contract advances to `1.1.0`
+(backward-compatible minor extension of `1.0.0`). Exchange schema `0.1.0`, core
+pure-Python stdlib dependencies, CLI subcommands, TUI main-menu numbering
+(`1–7`), and exit codes (`0/2/3/4/5/6/7`) are unchanged.
+
+- **ARC-3 generator decoupling (`inputgen.py`, `xtb.py`, `density_workflow.py`,
+  `input_editor.py`):**
+  Separated validation and data/basis/potential resolution (`prepare_input`,
+  `prepare_dft_input`, `prepare_xtb`, `prepare_difference`, returning frozen
+  read-only `DFTInputPlan`, `XTBInputPlan`, and `DensityDifferencePlan` objects
+  without rendering text, building manifests, or writing files) from
+  deterministic rendering (`render_input`, `render_dft_input`, `render_xtb`,
+  `render_difference`, `render_atom_map_csv`), schema `0.1.0` manifest assembly
+  (`build_manifest`, `build_dft_manifest`, `build_xtb_manifest`,
+  `build_difference_manifest`), and protected publication (`plan_output_files`,
+  `protected_source_paths`, `publish_input`, `publish_difference`). Switched
+  `input_editor.compatibility` draft validation to `prepare_input` while keeping
+  `generate_input` and `write_input` signatures, physics defaults, hashes, and
+  outputs byte-identical across representative DFT, GAPW, hybrid/ADMM/RI-HFX/
+  ADMMS, vibration, CUBE, xTB, and CDD combinations (`tests/test_arc3_decoupling.py`).
+- **Shared read-only text/stream helpers (`structure.py`, `structure_formats.py`,
+  `vibration_results.py`, `cube.py`):**
+  Extracted `read_structure_text`, `read_xyz_frames_text`, `read_restart_text`,
+  `read_gjf_text`, `read_poscar_text`, `read_cif_text`, `parse_vibration_text`,
+  and caller-owned stream support on `CubeReader` so AGENT-2 reuses core domain
+  logic over verified Linux `dir_fd` + `O_NOFOLLOW` snapshots/streams without
+  re-opening files by path.
+- **AGENT-2 MCP expansion (`agent_workspace.py`, `agent.py`,
+  `_agent_worker.py`, `mcp_server.py`, `docs/agent-mcp-contract.md`):**
+  - Extended read-only MCP coverage with `cp2kkit_inspect_structure`,
+    `cp2kkit_parse_vibration`, and bounded streaming `cp2kkit_check_cube`
+    (fixed 64 MiB byte cap and 2,000,000-voxel cap, post-read snapshot
+    re-verification, redacted projections).
+  - Added strictly separated zero-write `cp2kkit_preview_input` (reusing ARC-3
+    `prepare_input`/`render_input`/`build_manifest`/`plan_output_files` with
+    optional read-only target collision precheck) and opt-in (`--allow-publish`)
+    exclusive `cp2kkit_publish_input`.
+  - Kept `cp2kkit-mcp` strictly read-only by default (7 read-only tools in
+    `tools/list`; direct `cp2kkit_publish_input` returns `write_disabled`). With
+    `--allow-publish`, publication refuses any existing target (`output_exists`),
+    requires an existing parent directory, re-verifies source structure and
+    pinned data file identities right before exclusive `os.link` publication,
+    and performs inode-ownership-aware rollback on failures without claiming
+    crash-atomic multi-file transactions.
+  - Added optional operator-pinned read-only `--cp2k-data-dir` (validated with
+    `dir_fd` + `O_NOFOLLOW`, accepting official CP2K-style single-hop
+    same-directory relative aliases such as
+    `BASIS_MOLOPT_UZH -> BASIS_MOLOPT_UZH_2026.2` while rejecting absolute,
+    escaping, chained, dangling, or cross-device symlinks; emitting portable
+    short runtime filenames and scrubbing host paths from responses,
+    diagnostics, and optional `.inp.json` sidecars while rejecting
+    caller-supplied path overrides in `settings`).
+  - Explicitly excluded arbitrary shell, CP2K/Shermo/viewer execution,
+    scheduler actions, file deletion/overwrite, autonomous repair, and HTTP
+    transport.
+- **Real CP2K `2026.2` functional-testing fixes and Poisson solver control:**
+  - Exposed explicit `--poisson-solver` (`auto`/`PERIODIC`/`ANALYTIC`/`MT`/
+    `WAVELET`; API `InputSettings.poisson_solver`, TUI menu `214`, MCP
+    `settings.poisson_solver`), fixed automatic `PERIODIC NONE` + `WAVELET`
+    isolated boxes to construct centered cubic cells (`max(span + 2*vacuum)`),
+    and rejected non-cubic or boundary-straddling / `< 1.0 A` clearance
+    `WAVELET` cells without silent recentering.
+  - Fixed strict `.restart` parsing (`src/cp2kkit/structure.py`) to accept
+    identity `MULTIPLE_UNIT_CELL 1 1 1` in `&CELL` and `&TOPOLOGY` while
+    rejecting non-identity supercells.
+  - Populated `tests/fixtures/cp2k-2026.2-real/` with anonymized,
+    provenance-tracked CP2K `2026.2` outputs and a real `.restart` file, and
+    updated `tests/fixtures/README.md`.
+- **Next stage:** Step 3 future roadmap & architecture planning (`0.6.1+` /
+  `1.0` priorities, module boundaries, numerical acceleration policy, and
+  licensing/release criteria) before starting Track 3 feature waves.
+
+### Recorded 0.6.0 closeout checks (Linux)
+
+- Python 3.12.16 full environment (Matplotlib and Rich, without `mcp`): **903**
+  unit tests run, **898** passed and **5** optional MCP tests skipped (exit
+  `0`); `compileall` with a temporary `PYTHONPYCACHEPREFIX`,
+  `cp2kkit --version` (`cp2kkit 0.6.0`), `cp2kkit-mcp --version`
+  (`cp2kkit-mcp 0.6.0 (tool-contract 1.1.0)`), and
+  `scripts/check_packaging.py --metadata-only --json` passed.
+- Python 3.12.16 isolated `[mcp]` environments (offline cached wheels, without
+  Matplotlib or Rich):
+  - `mcp 2.4.1`: focused `tests.test_agent_workspace`, `tests.test_agent`,
+    `tests.test_agent2`, and `tests.test_mcp_server` ran **35** tests (**34**
+    passed, **1** missing-MCP subprocess check skipped, exit `0`), plus live
+    `ClientSession` end-to-end verification against an actual CP2K `2026.2`
+    `data/` directory (including UZH relative symlinks) and a real `.restart`.
+  - `mcp 2.3.0`: same **35** tests ran (**34** passed, **1** skipped, exit `0`).
+- Python 3.14.10 core-only environment (no Matplotlib, Rich, or `mcp`): **903**
+  unit tests run, **892** passed and **11** skipped (**6** optional Matplotlib
+  + **5** optional MCP, exit `0`); `compileall` with a temporary
+  `PYTHONPYCACHEPREFIX`, `cp2kkit --version` (`cp2kkit 0.6.0`), and
+  `cp2kkit-mcp --version` (`cp2kkit-mcp 0.6.0 (tool-contract 1.1.0)`) passed.
+- Offline packaging (`scripts/check_packaging.py --run-sdist-tests --json`,
+  Python 3.14.10): passed (exit `0`). Built `cp2kkit-0.6.0.tar.gz` (**223**
+  members) and `cp2kkit-0.6.0-py3-none-any.whl` (**61** members), passed
+  extracted-sdist `unittest`, and passed all **11** isolated clean-venv smoke
+  checks (`pip`).
+- Maintained-text checks (`tests.test_project_text`), packaging metadata audit,
+  and `git diff --check` passed (zero literal CJK, zero host path leaks in
+  maintained files or anonymized fixtures).
+- Authorized local real-tool end-to-end functional checks (CP2K `2026.2`
+  `git:c92cc08`, Shermo `2.6.2`, `cp2kkit-viewer 0.2.2`, disposable `/tmp`
+  run directory): verified auto centered cubic `WAVELET` (`ENERGY` and
+  `GEO_OPT`, 0 warnings), explicit `--poisson-solver MT` non-cubic `ENERGY`
+  (0 warnings), real max-step/SCF-abort quality exit `7`, CUBE/MO/ESP +
+  headless PNG rendering, 602 water-dimer CDD, molecular vibration + Shermo
+  `imode=0`, GFN1/GFN2-xTB, PBE0+ADMM, PBE0+RI-HFX, r2SCAN, periodic partial-
+  Hessian vibration, real `.restart` parsing, and live MCP over real CP2K data.
+- **Not locally verified in this closeout:** Python `3.10`/`3.11`/`3.13`
+  interpreters, Ruff/mypy execution, third-party MCP hosts beyond official
+  Python SDK `ClientSession` and raw stdio pipes, `CELL_OPT` real fixture, and
+  PyPI publication.
+
+## Previous baseline: 0.5.5
 
 **Track 1 hardening, PERF-1, and ROB-1** are implemented in software `0.5.5`.
 Exchange schema `0.1.0`, MCP tool contract `1.0.0`, core pure-Python stdlib

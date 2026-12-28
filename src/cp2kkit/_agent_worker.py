@@ -1,10 +1,11 @@
-"""Internal one-shot read-only worker executed with a pinned workspace root fd."""
+"""Internal one-shot isolated worker executed with pinned workspace/data descriptors."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from contextlib import ExitStack
 
 from .agent import error_envelope, execute_tool
 from .agent_workspace import WorkspaceRoot
@@ -28,11 +29,25 @@ def _read_request() -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--root-fd", type=int, required=True)
+    parser.add_argument("--data-fd", type=int, default=None)
+    parser.add_argument("--allow-publish", action="store_true", default=False)
     args = parser.parse_args(argv)
     try:
         request = _read_request()
-        with WorkspaceRoot.from_fd(args.root_fd, close_fd=True) as workspace:
-            result = execute_tool(workspace, request["tool"], request.get("arguments"))
+        with ExitStack() as stack:
+            workspace = stack.enter_context(WorkspaceRoot.from_fd(args.root_fd, close_fd=True))
+            data_root = (
+                stack.enter_context(WorkspaceRoot.from_fd(args.data_fd, close_fd=True))
+                if args.data_fd is not None
+                else None
+            )
+            result = execute_tool(
+                workspace,
+                request["tool"],
+                request.get("arguments"),
+                allow_publish=args.allow_publish,
+                data_root=data_root,
+            )
     except KeyError:
         sys.stderr.write("cp2kkit._agent_worker: unknown tool\n")
         return 3

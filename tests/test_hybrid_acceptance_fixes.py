@@ -26,7 +26,7 @@ class HybridAcceptanceFixTests(unittest.TestCase):
         self.data = self.root/('long synthetic data directory ' * 3)
         self.data.mkdir()
         self.source = self.root/'water.xyz'
-        self.source.write_text('3\nsynthetic\nO 0 0 0\nH 1 0 0\nH 0 1 0\n')
+        self.source.write_text('3\nsynthetic\nO 8 8 8\nH 9 8 8\nH 8 9 8\n')
         self.water = read_structure(self.source)
         (self.data/'BASIS_MOLOPT').write_text(basis_entry('O', 'DZVP-MOLOPT-SR-GTH-q6')+
                                               basis_entry('H', 'DZVP-MOLOPT-SR-GTH-q1'))

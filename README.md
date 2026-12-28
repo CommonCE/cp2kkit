@@ -2,7 +2,7 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.5.5 preliminary implementation**
+**v0.6.0 preliminary implementation**
 
 cp2kkit is not an internal workflow-platform component. It produces observations,
 exchange files, and proposed inputs through its Python API and CLI. Downstream
@@ -40,7 +40,7 @@ replace `.` with the corresponding quoted target:
 | `'.[ui]'` | Rich styling for the interactive menus |
 | `'.[plot]'` | Matplotlib for convergence and other analysis plots |
 | `'.[viewer]'` | The companion viewer dependency, if available from your package source |
-| `'.[mcp]'` | Official MCP Python SDK (`mcp>=2.3.0,<3`) for the optional read-only local stdio server (`cp2kkit-mcp`) |
+| `'.[mcp]'` | Official MCP Python SDK (`mcp>=2.3.0,<3`) for the optional local stdio server (`cp2kkit-mcp`, read-only by default with opt-in `--allow-publish`) |
 
 Files directly in `tests/fixtures` are **synthetic format examples, not calculation
 results**. The separately documented native excerpts are partial format evidence,
@@ -162,17 +162,21 @@ CUBEs require spatial and atom alignment in the viewer; a PNG does not reproduce
 quantitative ESP surface statistics. See the
 [viewer bridge contract](docs/cube-mo-esp-contract.md#5-companion-viewer-bridge-and-headless-png-contract).
 
-### Optional read-only local MCP server (AGENT-1)
+### Optional local MCP server (AGENT-1/AGENT-2)
 
 With `cp2kkit[mcp]` installed on Linux, `cp2kkit-mcp --workspace /canonical/path/to/runs`
-exposes three read-only local stdio tools over shared discovery, parsing, and
-quality logic: `cp2kkit_discover`, `cp2kkit_parse_output`, and
-`cp2kkit_assess_quality`. The server pins one operator-chosen workspace root via
+starts a strictly read-only local stdio server (`tool-contract 1.1.0`) exposing
+seven tools over shared domain logic: `cp2kkit_discover`, `cp2kkit_parse_output`,
+`cp2kkit_assess_quality`, `cp2kkit_inspect_structure`, `cp2kkit_parse_vibration`,
+`cp2kkit_check_cube`, and zero-write `cp2kkit_preview_input`. Pass
+`--allow-publish` to also advertise exclusive new-file publication via
+`cp2kkit_publish_input` (never overwriting existing targets), and optionally pin
+read-only CP2K libraries with `--cp2k-data-dir`. The server pins roots via
 `dir_fd`/`O_NOFOLLOW`, rejects symlinks/non-regular/multi-hard-link files and
-parent traversal, enforces fixed byte/line/segment/frame/timeout budgets in an
-isolated worker, and redacts raw log lines and absolute paths. It does not
-modify files, generate inputs, or execute CP2K/Shermo/viewer commands. Missing
-`mcp` exits `6`. See the [Agent MCP contract](docs/agent-mcp-contract.md).
+parent traversal, enforces fixed byte/line/segment/voxel/frame/timeout budgets
+in an isolated worker, and redacts raw log lines and absolute host paths. It
+never overwrites or deletes files and never executes CP2K/Shermo/viewer
+commands. Missing `mcp` exits `6`. See the [Agent MCP contract](docs/agent-mcp-contract.md).
 
 ## Interactive TUI and CLI reference
 

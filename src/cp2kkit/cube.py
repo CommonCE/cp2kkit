@@ -141,10 +141,15 @@ class CubeReader:
     Header/atoms only are retained; one bounded text line is tokenized at a time.
     SHA-256 is computed over the exact bytes consumed, including trailing space.
     """
-    def __init__(self, path, options=None):
+    def __init__(self, path, options=None, *, stream=None, source_path=None,
+                 max_line_bytes=MAX_LINE_BYTES, skip_path_stat=False):
         self.path = Path(path)
         self.options = options or CubeOptions()
-        self.stream = None
+        self.stream = stream
+        self._owns_stream = stream is None
+        self._source_path_override = source_path
+        self._max_line_bytes = max_line_bytes
+        self._skip_path_stat = skip_path_stat
         self.finished = self.started = False
         self.line_no = self.size = 0
         self.digest = hashlib.sha256()
@@ -156,26 +161,32 @@ class CubeReader:
             raise KitError("Unsupported cube interpretation option")
         if o.length_unit not in {None, "bohr", "angstrom"}:
             raise KitError("Cube length unit must be bohr or angstrom")
-        self.stream = self.path.open("rb")
-        self.resolved_path = str(self.path.resolve())
-        self.initial_stat = os.fstat(self.stream.fileno())
+        if self._owns_stream:
+            self.stream = self.path.open("rb")
+            self.resolved_path = str(self.path.resolve())
+            self.initial_stat = os.fstat(self.stream.fileno())
+        else:
+            self.resolved_path = self._source_path_override if self._source_path_override is not None else str(self.path)
+            self.initial_stat = None
         try:
             self._header()
         except BaseException:
-            self.stream.close()
+            if self._owns_stream and self.stream is not None:
+                self.stream.close()
             raise
         return self
 
     def __exit__(self, *args):
-        self.stream.close()
+        if self._owns_stream and self.stream is not None:
+            self.stream.close()
 
     def _line(self, required=True):
-        raw = self.stream.readline(MAX_LINE_BYTES + 1)
-        if len(raw) > MAX_LINE_BYTES:
-            raise ParseError(f"CUBE line exceeds {MAX_LINE_BYTES} bytes: {self.path}")
+        raw = self.stream.readline(self._max_line_bytes + 1)
+        if len(raw) > self._max_line_bytes:
+            raise ParseError(f"CUBE line exceeds {self._max_line_bytes} bytes: {self.resolved_path}")
         if not raw:
             if required:
-                raise ParseError(f"Truncated CUBE header at line {self.line_no+1}: {self.path}")
+                raise ParseError(f"Truncated CUBE header at line {self.line_no+1}: {self.resolved_path}")
             return None
         self.digest.update(raw)
         self.size += len(raw)
@@ -183,7 +194,7 @@ class CubeReader:
         try:
             return raw.decode("utf-8").rstrip("\r\n")
         except UnicodeDecodeError as exc:
-            raise ParseError(f"CUBE is not UTF-8 text at line {self.line_no}: {self.path}") from exc
+            raise ParseError(f"CUBE is not UTF-8 text at line {self.line_no}: {self.resolved_path}") from exc
 
     def _fields(self, count):
         raw = self._line()
@@ -372,16 +383,17 @@ class CubeReader:
                 count += 1
                 yield value
         if count != self.expected_count:
-            raise ParseError(f"Truncated CUBE data: expected {self.expected_count}, found {count}: {self.path}")
-        current = os.fstat(self.stream.fileno())
-        try:
-            named = self.path.stat()
-        except FileNotFoundError as exc:
-            raise ParseError(f"CUBE source path removed during reading: {self.path}") from exc
-        fields = ("st_size", "st_mtime_ns", "st_ctime_ns")
-        if ((named.st_dev, named.st_ino) != (current.st_dev, current.st_ino)
-                or any(getattr(current, f) != getattr(self.initial_stat, f) for f in fields)):
-            raise ParseError(f"CUBE source changed during reading: {self.path}")
+            raise ParseError(f"Truncated CUBE data: expected {self.expected_count}, found {count}: {self.resolved_path}")
+        if not self._skip_path_stat:
+            current = os.fstat(self.stream.fileno())
+            try:
+                named = self.path.stat()
+            except FileNotFoundError as exc:
+                raise ParseError(f"CUBE source path removed during reading: {self.path}") from exc
+            fields = ("st_size", "st_mtime_ns", "st_ctime_ns")
+            if ((named.st_dev, named.st_ino) != (current.st_dev, current.st_ino)
+                    or any(getattr(current, f) != getattr(self.initial_stat, f) for f in fields)):
+                raise ParseError(f"CUBE source changed during reading: {self.path}")
         self.source = {"path": self.resolved_path, "sha256": self.digest.hexdigest(), "size_bytes": self.size}
         self.finished = True
 

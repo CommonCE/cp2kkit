@@ -53,7 +53,7 @@ class HybridScopeTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.source = self.root/'water.xyz'
-        self.source.write_text('3\ninvented scope fixture\nO 0 0 0\nH 1 0 0\nH 0 1 0\n')
+        self.source.write_text('3\ninvented scope fixture\nO 10 10 10\nH 11 10 10\nH 10 11 10\n')
         self.water = read_structure(self.source)
         self.data = self.root/'data'
         self.data.mkdir()
@@ -65,7 +65,7 @@ class HybridScopeTests(unittest.TestCase):
             potential_entry(el, q, f'GTH-{family}-q{q}')
             for family in ('PBE', 'BLYP') for el, q in (('H', 1), ('O', 6))))
         (self.data/'t_c_g.dat').write_text('invented bytes, not a numerical CP2K table\n')
-        self.settings = InputSettings(functional='PBE0', periodic='NONE', cell=(20., 21., 22.),
+        self.settings = InputSettings(functional='PBE0', periodic='NONE', cell=(20., 20., 20.),
                                       data_dir=str(self.data))
         self.target = self.root/'existing.inp'
         self.target.write_text('preserve existing input\n')

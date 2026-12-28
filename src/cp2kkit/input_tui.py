@@ -14,8 +14,8 @@ from pathlib import Path
 
 from .errors import KitError
 from .basis_registry import DEFAULT_BASIS, basis_option, numbered_basis, parse_basis
-from .inputgen import (CP2K_VERSIONS, FUNCTIONALS, PERIODICITIES, RUN_TYPES, TRAJECTORY_FORMATS,
-                       InputSettings, generate_input)
+from .inputgen import (CP2K_VERSIONS, FUNCTIONALS, PERIODICITIES, POISSON_SOLVERS, RUN_TYPES,
+                       TRAJECTORY_FORMATS, InputSettings, generate_input)
 from .structure import read_structure
 from .presentation import Presenter
 from .method_profiles import parse_basis_overrides, format_basis_overrides
@@ -99,6 +99,8 @@ GROUPS = (
     ("Periodicity and cell", (
         Field("periodic", "Periodicity (auto: source PBC; explicitly select if XYZ PBC is unknown)",
               choices=PERIODICITIES, optional=True),
+        Field("poisson_solver", "Poisson solver (auto: PERIODIC for XYZ, WAVELET for NONE, ANALYTIC for 1D/2D; MT for isolated vibration)",
+              choices=POISSON_SOLVERS, optional=True),
         Field("cell", "Orthorhombic cell override A B C [angstrom] (auto: preserve source cell)",
               "float3", optional=True, positive=True),
         Field("vacuum", "Automatic isolated box padding on each side [angstrom]", "float", positive=True))),
@@ -155,6 +157,7 @@ def visible_fields(fields, values):
     dft_only = {*HFX_FIELDS, *ADMM_FIELDS, *RI_FIELDS, 'basis', 'basis_overrides', 'basis_files', 'potential_files', 'custom_basis_file',
                 'custom_basis_name', 'custom_potential_file', 'custom_potential_name', 'gapw_profile',
                 'dispersion', 'libxc_available', 'allow_pbe_potential', 'dft_plus_u', 'magnetism',
+                'poisson_solver',
                 'cutoff', 'rel_cutoff', 'electron_density', 'spin_density', 'cube_stride', 'density_difference',
                 *EXTRA_CUBE_FIELDS,
                 'kpoints', 'smearing', 'added_mos'}

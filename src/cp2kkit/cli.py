@@ -17,7 +17,8 @@ from .errors import KitError, OutputExists
 from .export import export_structure_files, write_csv
 from .io import json_text, new_file
 from .basis_registry import DEFAULT_BASIS, parse_basis
-from .inputgen import CP2K_VERSIONS, FUNCTIONALS, PERIODICITIES, RUN_TYPES, TRAJECTORY_FORMATS, InputSettings, write_input
+from .inputgen import (CP2K_VERSIONS, FUNCTIONALS, PERIODICITIES, POISSON_SOLVERS, RUN_TYPES,
+                       TRAJECTORY_FORMATS, InputSettings, write_input)
 from .models import SCHEMA_VERSION
 from .parser import parse_output
 from .plot import plot_run
@@ -258,6 +259,9 @@ def build_parser():
                      help='Default auto: even electron count -> 1, odd -> 2; explicit values override')
     gen.add_argument("--periodic", type=str.upper, choices=PERIODICITIES,
                      help="Default: source PBC; plain XYZ requires explicit selection")
+    gen.add_argument("--poisson-solver", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*POISSON_SOLVERS, None), metavar="{auto,PERIODIC,ANALYTIC,MT,WAVELET}",
+                     help="Explicit CP2K POISSON_SOLVER (default auto: PERIODIC for XYZ, WAVELET for NONE, ANALYTIC for 1D/2D; MT for isolated vibration)")
     gen.add_argument("--cell", type=float, nargs=3, metavar=("A", "B", "C"), help="Override orthorhombic lengths (angstrom)")
     gen.add_argument("--vacuum", type=float, default=5.0, help="Padding on each side for an automatically built isolated box (angstrom)")
     gen.add_argument("--scf", choices=["ot", "diag"], default="ot")

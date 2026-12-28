@@ -751,13 +751,24 @@ Standard-library readers preserve original hashes and do not run Gaussian/VASP/M
 
 - Plain XYZ is not assumed isolated; unknown PBC requires `--periodic`.
 - Preserve a source cell preferentially; `--cell A B C` overrides it with an orthorhombic cell.
-- Only NONE without a cell gets an automatic box: atomic span plus vacuum on both
-  sides per axis. Translate coordinates into it and record original/generated
-  structures without modifying the source.
-- Existing/explicit cells are not automatically centered. For isolated systems,
-  ensure density vanishes at boundaries yourself.
-- CELL/POISSON directions match: XYZ uses PERIODIC, NONE WAVELET, 1D/2D ANALYTIC.
-  Low-dimensional convergence can be slow; verify vacuum/electrostatic error.
+- `--poisson-solver` (menu `214`, default `auto`) selects `PERIODIC` (for `XYZ`),
+  `WAVELET` (for `NONE`), `ANALYTIC` (for 1D/2D), or the task preset (`MT`/`PERIODIC`)
+  for `VIBRATIONAL_ANALYSIS`. Explicit choices (`PERIODIC`, `ANALYTIC`, `MT`, `WAVELET`)
+  are validated against CP2K periodicity and cell-shape rules (`PERIODIC` requires `XYZ`,
+  `MT` excludes `XYZ`, `WAVELET` excludes 1D `X`/`Y`/`Z`, and `MT`/2D `WAVELET` require
+  axis-aligned orthorhombic cells).
+- For `PERIODIC NONE` without an explicit/source cell: `WAVELET` builds a centered
+  **cubic** cell (`L = max(span_x, span_y, span_z) + 2*vacuum`, matching CP2K's
+  `WAVELET0D` cubic requirement) and translates coordinates to `(L/2, L/2, L/2)` while
+  preserving `source_structure`. Non-`WAVELET` solvers (`MT`, `ANALYTIC`) and xTB keep
+  an axis-aligned orthorhombic box (`span + 2*vacuum` per axis).
+- Existing/explicit cells are not automatically centered. For `PERIODIC NONE` with
+  `POISSON_SOLVER WAVELET`, the cell must be cubic (`A = B = C`) and all atoms must lie
+  strictly inside `[0, L]` with at least `1.0` angstrom clearance from every cell face
+  (warning below `3.0` angstrom); otherwise supply a centered cubic cell, omit `--cell`
+  for automatic centered cubic box construction, or choose `--poisson-solver MT`.
+- Low-dimensional `ANALYTIC` convergence can be slow, and `MT` requires non-periodic box
+  lengths exceeding twice the electronic-density extent; verify vacuum/electrostatic error.
 - This OT implementation lacks advanced metal rotation/occupation settings.
   Metals require diag and suitable k-points/smearing/empty orbitals. UKS explicitly
   writes equal alpha/beta ADDED_MOS values; keyword types were checked against

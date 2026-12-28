@@ -139,7 +139,15 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                     names = [t.name for t in listed.tools]
                     self.assertEqual(
                         names,
-                        ["cp2kkit_discover", "cp2kkit_parse_output", "cp2kkit_assess_quality"],
+                        [
+                            "cp2kkit_discover",
+                            "cp2kkit_parse_output",
+                            "cp2kkit_assess_quality",
+                            "cp2kkit_inspect_structure",
+                            "cp2kkit_parse_vibration",
+                            "cp2kkit_check_cube",
+                            "cp2kkit_preview_input",
+                        ],
                     )
                     schemas = {t.name: t.output_schema for t in listed.tools}
                     for tool in listed.tools:
@@ -241,7 +249,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
             send_msg({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             r2 = recv_msg()
             self.assertEqual(r2["id"], 2)
-            self.assertEqual(len(r2["result"]["tools"]), 3)
+            self.assertEqual(len(r2["result"]["tools"]), 7)
 
             send_msg({
                 "jsonrpc": "2.0",
@@ -420,9 +428,164 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                 self.assertTrue(ok["ok"])
                 self.assertEqual(ok["data"]["project"], "demo")
 
-                # 6. Server factory builds cleanly
+                # 6. Server factory builds cleanly (read-only vs allow_publish)
                 server, _ = create_mcp_server(root)
                 self.assertEqual(server.name, "cp2kkit")
-                self.assertEqual(len(TOOL_SPEC_BY_NAME), 3)
+                self.assertEqual(len(TOOL_SPEC_BY_NAME), 8)
 
         anyio.run(scenario)
+
+    def test_sdk_client_agent2_readonly_and_allow_publish_end_to_end(self):
+        import anyio
+        import jsonschema
+        from mcp.client.session import ClientSession
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+        from tests.test_agent2 import _make_cp2k_data_dir, _sample_cp2k_cube, _sample_vibration_output
+
+        ws = _real_tempdir(self)
+        data_parent = _real_tempdir(self)
+        data_dir = _make_cp2k_data_dir(data_parent)
+        shutil.copyfile(ROOT / "examples/vibration-contract/water.xyz", ws / "water.xyz")
+        water_sha = hashlib.sha256((ws / "water.xyz").read_bytes()).hexdigest()
+        (ws / "vib.out").write_text(_sample_vibration_output(), encoding="utf-8")
+        (ws / "density.cube").write_text(_sample_cp2k_cube(), encoding="utf-8")
+        out_dir = ws / "runs"
+        out_dir.mkdir()
+
+        ro_stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        rw_stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        self.addCleanup(ro_stderr.close)
+        self.addCleanup(rw_stderr.close)
+
+        async def scenario():
+            # 1. Default read-only mode: AGENT-2 read tools succeed and publish returns write_disabled
+            ro_params = StdioServerParameters(
+                command=sys.executable,
+                args=["-B", "-m", "cp2kkit.mcp_server", "--workspace", str(ws)],
+                env=_clean_subprocess_env(),
+            )
+            async with stdio_client(ro_params, errlog=ro_stderr) as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    await session.initialize()
+                    listed = await session.list_tools()
+                    schemas = {t.name: t.output_schema for t in listed.tools}
+                    self.assertNotIn("cp2kkit_publish_input", schemas)
+
+                    struct_res = await session.call_tool("cp2kkit_inspect_structure", {"path": "water.xyz"})
+                    self.assertFalse(struct_res.is_error)
+                    jsonschema.validate(struct_res.structured_content, schemas["cp2kkit_inspect_structure"])
+                    self.assertEqual(struct_res.structured_content["data"]["atom_count"], 3)
+
+                    vib_res = await session.call_tool("cp2kkit_parse_vibration", {"path": "vib.out"})
+                    self.assertFalse(vib_res.is_error)
+                    jsonschema.validate(vib_res.structured_content, schemas["cp2kkit_parse_vibration"])
+                    self.assertEqual(vib_res.structured_content["data"]["counts"]["observed"], 3)
+
+                    cube_res = await session.call_tool("cp2kkit_check_cube", {"path": "density.cube"})
+                    self.assertFalse(cube_res.is_error)
+                    jsonschema.validate(cube_res.structured_content, schemas["cp2kkit_check_cube"])
+                    self.assertEqual(cube_res.structured_content["data"]["shape"], [2, 2, 2])
+
+                    preview_res = await session.call_tool(
+                        "cp2kkit_preview_input",
+                        {
+                            "structure_path": "water.xyz",
+                            "output_path": "runs/water.inp",
+                            "settings": {"periodic": "NONE", "run_type": "ENERGY"},
+                        },
+                    )
+                    self.assertFalse(preview_res.is_error)
+                    jsonschema.validate(preview_res.structured_content, schemas["cp2kkit_preview_input"])
+                    self.assertFalse(preview_res.structured_content["data"]["data_dir_configured"])
+                    self.assertFalse((ws / "runs/water.inp").exists())
+
+                    blocked = await session.call_tool(
+                        "cp2kkit_publish_input",
+                        {
+                            "structure_path": "water.xyz",
+                            "output_path": "runs/water.inp",
+                            "settings": {"periodic": "NONE", "run_type": "ENERGY"},
+                        },
+                    )
+                    self.assertTrue(blocked.is_error)
+                    self.assertEqual(blocked.structured_content["error"]["code"], "write_disabled")
+                    self.assertFalse((ws / "runs/water.inp").exists())
+
+            # 2. Opt-in --allow-publish with pinned --cp2k-data-dir
+            rw_params = StdioServerParameters(
+                command=sys.executable,
+                args=[
+                    "-B",
+                    "-m",
+                    "cp2kkit.mcp_server",
+                    "--workspace",
+                    str(ws),
+                    "--cp2k-data-dir",
+                    str(data_dir),
+                    "--allow-publish",
+                ],
+                env=_clean_subprocess_env(),
+            )
+            async with stdio_client(rw_params, errlog=rw_stderr) as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    await session.initialize()
+                    listed = await session.list_tools()
+                    schemas = {t.name: t.output_schema for t in listed.tools}
+                    self.assertEqual(len(listed.tools), 8)
+                    pub_tool = next(t for t in listed.tools if t.name == "cp2kkit_publish_input")
+                    self.assertFalse(pub_tool.annotations.read_only_hint)
+                    self.assertFalse(pub_tool.annotations.destructive_hint)
+
+                    preview = await session.call_tool(
+                        "cp2kkit_preview_input",
+                        {
+                            "structure_path": "water.xyz",
+                            "output_path": "runs/water.inp",
+                            "settings": {"periodic": "NONE", "run_type": "ENERGY", "write_json": True},
+                        },
+                    )
+                    self.assertFalse(preview.is_error)
+                    jsonschema.validate(preview.structured_content, schemas["cp2kkit_preview_input"])
+                    self.assertTrue(preview.structured_content["data"]["data_dir_configured"])
+                    self.assertNotIn(str(data_dir), preview.content[0].text)
+
+                    published = await session.call_tool(
+                        "cp2kkit_publish_input",
+                        {
+                            "structure_path": "water.xyz",
+                            "output_path": "runs/water.inp",
+                            "expected_source_sha256": water_sha,
+                            "settings": {"periodic": "NONE", "run_type": "ENERGY", "write_json": True},
+                        },
+                    )
+                    self.assertFalse(published.is_error)
+                    jsonschema.validate(published.structured_content, schemas["cp2kkit_publish_input"])
+                    self.assertEqual(
+                        [item["path"] for item in published.structured_content["data"]["published_files"]],
+                        ["runs/water.inp", "runs/water.inp.json"],
+                    )
+                    self.assertNotIn(str(data_dir), published.content[0].text)
+                    self.assertNotIn(str(ws), published.content[0].text)
+                    self.assertTrue((ws / "runs/water.inp").is_file())
+                    sidecar_text = (ws / "runs/water.inp.json").read_text(encoding="utf-8")
+                    self.assertNotIn(str(data_dir), sidecar_text)
+                    self.assertNotIn(str(ws), sidecar_text)
+
+                    # Exclusive target refusal on duplicate call
+                    dup = await session.call_tool(
+                        "cp2kkit_publish_input",
+                        {
+                            "structure_path": "water.xyz",
+                            "output_path": "runs/water.inp",
+                            "settings": {"periodic": "NONE", "run_type": "ENERGY"},
+                        },
+                    )
+                    self.assertTrue(dup.is_error)
+                    jsonschema.validate(dup.structured_content, schemas["cp2kkit_publish_input"])
+                    self.assertEqual(dup.structured_content["error"]["code"], "output_exists")
+
+        anyio.run(scenario)
+        ro_stderr.seek(0)
+        rw_stderr.seek(0)
+        self.assertEqual(ro_stderr.read(), "")
+        self.assertEqual(rw_stderr.read(), "")

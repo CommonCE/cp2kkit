@@ -39,7 +39,16 @@ class AgentToolContractTests(unittest.TestCase):
     def test_tool_specs_and_unknown_tool_raises_key_error(self):
         self.assertEqual(
             [spec.name for spec in TOOL_SPECS],
-            ["cp2kkit_discover", "cp2kkit_parse_output", "cp2kkit_assess_quality"],
+            [
+                "cp2kkit_discover",
+                "cp2kkit_parse_output",
+                "cp2kkit_assess_quality",
+                "cp2kkit_inspect_structure",
+                "cp2kkit_parse_vibration",
+                "cp2kkit_check_cube",
+                "cp2kkit_preview_input",
+                "cp2kkit_publish_input",
+            ],
         )
         ws = _real_tempdir(self)
         with WorkspaceRoot.open(ws) as root:

@@ -70,6 +70,14 @@ execution diagnostics are not published. Their omission does not establish succe
   was inspected for MT routing. Both use the tagged URL prefix below and are
   included in generated source identities. Preserve the native Martyna1999
   method reference. No build or numerical-accuracy guarantee is inferred.
+- Isolated `WAVELET` cubic box and explicit `--poisson-solver` (menu `214`):
+  referenced Multiwfn `2026.12.24` `cp2kmate.f90` (lines 748-754, 805-807,
+  1501-1505) alongside CP2K `v2026.2` `pw/ps_wavelet_methods.F` (lines 92-97),
+  `pw_poisson_read_input.F` (lines 148-176), and `pw/pw_poisson_types.F` (lines
+  204-262). Automatic `PERIODIC NONE` + `WAVELET` boxes now use a centered cubic
+  cell (`max(span + 2*vacuum)`) without emitting `&CENTER_COORDINATES` (preserving
+  fragment alignment for 602 CDD), while explicit non-cubic or boundary-straddling
+  `WAVELET` cells are rejected rather than silently recentered or switched to `MT`.
 - Official version evidence: [2026.2 manual](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/VIBRATIONAL_ANALYSIS.html),
   actual tagged-source URL prefix `https://raw.githubusercontent.com/cp2k/cp2k/v2026.2/src/`:
   - `motion/input_cp2k_vib.F`, `create_vib_section`: top-level controls/units,

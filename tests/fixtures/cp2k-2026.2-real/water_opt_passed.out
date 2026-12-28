@@ -1,0 +1,177 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         4
+ DBCSR| OMP: Max number of threads                                             4
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                          example-host
+ **    ****   ******    PROGRAM STARTED BY                          example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                                    /example/cp2k/data
+ CP2K| Input file name                                             water_opt.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                  water_opt
+ GLOBAL| Run type                                                        GEO_OPT
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| CPU model name                                              Example CPU
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          3
+
+ BFGS| Use rational function optimization for step estimation:                NO
+ BFGS| Use model Hessian for initial guess:                                  YES
+ BFGS| Restart Hessian:                                                       NO
+ BFGS| Trust radius:                                                       0.378
+
+ *******************************************************************************
+ ***                     STARTING GEOMETRY OPTIMIZATION                      ***
+ ***                                   BFGS                                  ***
+ *******************************************************************************
+
+  *** SCF run converged in     3 steps ***
+
+  outer SCF iter =    2 RMS gradient =   0.69E-06 energy =        -17.2201521299
+  outer SCF loop converged in   2 iterations or   28 steps
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.220152129879015
+
+ OPT| **************************************************************************
+ OPT| Step number                                                              0
+ OPT| Optimization method                                                   BFGS
+ OPT| Total energy [hartree]                                      -17.2201521299
+ OPT| Used time [s]                                                        8.308
+ OPT| **************************************************************************
+
+ --------------------------
+ OPTIMIZATION STEP:      1
+ --------------------------
+
+  *** SCF run converged in     6 steps ***
+
+  outer SCF iter =    1 RMS gradient =   0.31E-06 energy =        -17.2203265280
+  outer SCF loop converged in   1 iterations or    6 steps
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.220326527956693
+
+ OPT| **************************************************************************
+ OPT| Step number                                                              1
+ OPT| Optimization method                                                   BFGS
+ OPT| Total energy [hartree]                                      -17.2203265280
+ OPT| Effective energy change [hartree]                            -0.0001743981
+ OPT| Predicted energy change [hartree]                            -0.0001420183
+ OPT| Scaling factor                                                0.0000000000
+ OPT| Step size                                                     0.0185586103
+ OPT| Trust radius                                                  0.3779452266
+ OPT| Decrease in energy                                                     YES
+ OPT| Used time [s]                                                        1.931
+ OPT|
+ OPT| Maximum step size                                             0.0185586103
+ OPT| Convergence limit for maximum step size                       0.0030000000
+ OPT| Maximum step size is converged                                          NO
+ OPT|
+ OPT| RMS step size                                                 0.0105837614
+ OPT| Convergence limit for RMS step size                           0.0015000000
+ OPT| RMS step size is converged                                              NO
+ OPT|
+ OPT| Maximum gradient                                              0.0013292706
+ OPT| Convergence limit for maximum gradient                        0.0004500000
+ OPT| Maximum gradient is converged                                           NO
+ OPT|
+ OPT| RMS gradient                                                  0.0007341628
+ OPT| Convergence limit for RMS gradient                            0.0003000000
+ OPT| RMS gradient is converged                                               NO
+ OPT| **************************************************************************
+
+ --------------------------
+ OPTIMIZATION STEP:      4
+ --------------------------
+
+  *** SCF run converged in     6 steps ***
+
+  outer SCF iter =    1 RMS gradient =   0.47E-07 energy =        -17.2203378770
+  outer SCF loop converged in   1 iterations or    6 steps
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.220337877047882
+
+ OPT| **************************************************************************
+ OPT| Step number                                                              4
+ OPT| Optimization method                                                   BFGS
+ OPT| Total energy [hartree]                                      -17.2203378770
+ OPT| Effective energy change [hartree]                            -0.0000010144
+ OPT| Predicted energy change [hartree]                            -0.0000009207
+ OPT| Scaling factor                                                0.0000000000
+ OPT| Step size                                                     0.0017667304
+ OPT| Trust radius                                                  0.3779452266
+ OPT| Decrease in energy                                                     YES
+ OPT| Used time [s]                                                        2.315
+ OPT|
+ OPT| Maximum step size                                             0.0017667304
+ OPT| Convergence limit for maximum step size                       0.0030000000
+ OPT| Maximum step size is converged                                         YES
+ OPT|
+ OPT| RMS step size                                                 0.0006152140
+ OPT| Convergence limit for RMS step size                           0.0015000000
+ OPT| RMS step size is converged                                             YES
+ OPT|
+ OPT| Maximum gradient                                              0.0001151070
+ OPT| Convergence limit for maximum gradient                        0.0004500000
+ OPT| Maximum gradient is converged                                          YES
+ OPT|
+ OPT| RMS gradient                                                  0.0000553170
+ OPT| Convergence limit for RMS gradient                            0.0003000000
+ OPT| RMS gradient is converged                                              YES
+ OPT| **************************************************************************
+
+ *******************************************************************************
+ ***                    GEOMETRY OPTIMIZATION COMPLETED                      ***
+ *******************************************************************************
+
+ write_final_structure: Optimization converged, writing XYZ file gladly:
+  water_opt-FINAL-1_4.xyz
+
+ write_final_structure: Optimization converged, writing CIF file gladly:
+  water_opt-FINAL-1_4.cif
+
+ write_final_structure: Done!
+
+                    Reevaluating energy at the minimum
+
+  *** SCF run converged in     6 steps ***
+
+  outer SCF iter =    1 RMS gradient =   0.37E-07 energy =        -17.2203378770
+  outer SCF loop converged in   1 iterations or    6 steps
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.220337877047960
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                              example-host
+ **    ****   ******    PROGRAM RAN BY                              example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

@@ -58,7 +58,8 @@ class DensityWorkflowTests(unittest.TestCase):
         components = workflow['components']
         whole = components['whole']['generated_structure']
         self.assertEqual(text, components['whole']['input_text'])
-        self.assertEqual(whole['positions'], [[5., 5., 5.], [6., 5., 5.], [5., 6., 5.]])
+        self.assertEqual(whole['cell'], [[11., 0., 0.], [0., 11., 0.], [0., 0., 11.]])
+        self.assertEqual(whole['positions'], [[5., 5., 5.5], [6., 5., 5.5], [5., 6., 5.5]])
         for name, indices in (('fragment_a', [1]), ('fragment_b', [2, 3])):
             geometry = components[name]['generated_structure']
             self.assertEqual(geometry['cell'], whole['cell'])
@@ -78,7 +79,7 @@ class DensityWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow['fragment_b_indices'], [2])
         self.assertEqual([(r['whole_index'], r['fragment'], r['fragment_index']) for r in workflow['atom_mapping']],
                          [(1, 'A', 1), (2, 'B', 1), (3, 'A', 2)])
-        self.assertEqual(workflow['atom_mapping'][1]['position_angstrom'], [6., 5., 5.])
+        self.assertEqual(workflow['atom_mapping'][1]['position_angstrom'], [6., 5., 5.5])
 
     def test_triclinic_source_and_explicit_cell_preserve_common_geometry(self):
         cell = [[8., 0., 0.], [2., 9., 0.], [1., 3., 10.]]

@@ -8,6 +8,88 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.6.0
+
+- Complete **ARC-3** generator decoupling across `src/cp2kkit/inputgen.py`,
+  `src/cp2kkit/xtb.py`, `src/cp2kkit/density_workflow.py`, and
+  `src/cp2kkit/input_editor.py`:
+  - Separate validation and data/basis/potential resolution (`prepare_input`,
+    `prepare_dft_input`, `prepare_xtb`, `prepare_difference`, producing frozen
+    read-only `DFTInputPlan`, `XTBInputPlan`, and `DensityDifferencePlan`
+    objects without constructing input text, building manifests, or touching
+    disk) from deterministic text rendering (`render_input`, `render_dft_input`,
+    `render_xtb`, `render_difference`, `render_atom_map_csv`), schema `0.1.0`
+    manifest assembly (`build_manifest`, `build_dft_manifest`,
+    `build_xtb_manifest`, `build_difference_manifest`), and protected
+    publication (`plan_output_files`, `protected_source_paths`,
+    `publish_input`, `publish_difference`).
+  - Switch interactive draft validation (`input_editor.compatibility`) to
+    `prepare_input` so validation no longer renders full input text or
+    manifests.
+  - Preserve `generate_input` and `write_input` public signatures, CLI/TUI
+    single-authority rules, physical defaults, hashes, and byte-identical
+    outputs (verified across a 23-case representative matrix and
+    `tests/test_arc3_decoupling.py`).
+- Add shared read-only text/stream core helpers without duplicating scientific
+  rules: `structure.read_structure_text` / `read_xyz_frames_text` /
+  `read_restart_text`, `structure_formats.read_gjf_text` / `read_poscar_text` /
+  `read_cif_text`, `vibration_results.parse_vibration_text`, and caller-owned
+  stream support on `cube.CubeReader`.
+- Complete **AGENT-2** (`src/cp2kkit/agent_workspace.py`, `src/cp2kkit/agent.py`,
+  `src/cp2kkit/_agent_worker.py`, `src/cp2kkit/mcp_server.py`) with
+  backward-compatible MCP tool contract `1.1.0` (all three AGENT-1 tools remain
+  unchanged):
+  - Extend read-only MCP coverage with `cp2kkit_inspect_structure`,
+    `cp2kkit_parse_vibration`, and bounded streaming `cp2kkit_check_cube`
+    (fixed 64 MiB byte cap and 2,000,000-voxel cap, checked via Linux
+    `dir_fd` + `O_NOFOLLOW` with post-read snapshot verification and redacted
+    projections).
+  - Add strictly separated zero-write `cp2kkit_preview_input` (reusing ARC-3
+    `prepare_input` / `render_input` / `build_manifest` / `plan_output_files`
+    with optional read-only target collision/parent precheck) and opt-in
+    (`--allow-publish`) exclusive `cp2kkit_publish_input`.
+  - Keep `cp2kkit-mcp` strictly read-only by default: without `--allow-publish`,
+    `tools/list` advertises only the 7 read-only tools and direct calls to
+    `cp2kkit_publish_input` return `write_disabled`. With `--allow-publish`,
+    publication refuses any existing target (`output_exists`), requires an
+    existing workspace parent directory, re-verifies source structure and
+    pinned data file identities immediately before exclusive `os.link`
+    publication, and performs inode-ownership-aware rollback on failures
+    without promising crash-atomic multi-file transactions.
+  - Add optional operator-pinned read-only `--cp2k-data-dir` (validated with
+    `dir_fd` + `O_NOFOLLOW`, accepting official single-hop same-directory
+    relative data aliases such as `BASIS_MOLOPT_UZH -> BASIS_MOLOPT_UZH_2026.2`
+    while rejecting absolute, escaping, chained, dangling, or cross-device
+    symlinks; emitting portable short runtime filenames and scrubbing host
+    paths from responses, diagnostics, and optional `.inp.json` sidecars while
+    continuing to reject caller-supplied path overrides in tool `settings`).
+  - Explicitly exclude arbitrary shell execution, CP2K/Shermo/viewer execution,
+    scheduler actions, file deletion or overwrite, autonomous repair/reruns,
+    and HTTP transport.
+- Real CP2K `2026.2` functional-testing fixes and Poisson solver control:
+  - Expose explicit `--poisson-solver` (`auto`, `PERIODIC`, `ANALYTIC`, `MT`,
+    `WAVELET`; API `InputSettings.poisson_solver`, TUI menu `214`, MCP
+    `settings.poisson_solver`), validated against CP2K periodicity, cell-shape,
+    xTB, and vibrational task rules (`poisson_solver_origin` added to manifest).
+  - Fix isolated `PERIODIC NONE` + `POISSON_SOLVER WAVELET` generation:
+    automatic isolated boxes now build a centered cubic cell
+    (`max(span + 2*vacuum)`) matching CP2K `WAVELET0D` and preserving 602 CDD
+    fragment alignment; explicit non-cubic or boundary-straddling / `< 1.0 A`
+    clearance `WAVELET` cells are rejected rather than silently recentered or
+    crashing/producing wrong WAVELET energies in CP2K `2026.2`.
+  - Fix strict CP2K `.restart` parsing in `src/cp2kkit/structure.py` to accept
+    identity `MULTIPLE_UNIT_CELL 1 1 1` in `&CELL` and `&TOPOLOGY` while
+    continuing to reject non-identity supercells.
+  - Populate `tests/fixtures/cp2k-2026.2-real/` with anonymized,
+    provenance-tracked CP2K `2026.2` outputs and a real `.restart` file, and
+    update `tests/fixtures/README.md` with the matrix status.
+- Keep core pure Python `>=3.10` stdlib-only, exchange schema `0.1.0`, CLI exit
+  codes (`0/2/3/4/5/6/7`), and TUI main-menu numbering (`1–7`) unchanged. Update
+  `docs/agent-mcp-contract.md`, `docs/contracts.md`, `docs/architecture.md`,
+  `docs/input-generation.md`, `docs/menu-numbering-draft.md`, `docs/roadmap.md`,
+  `docs/development-handoff.md`, `third_party/multiwfn/PROVENANCE.md`,
+  `tests/fixtures/README.md`, and `README.md`.
+
 ## 0.5.5
 
 - Harden CP2K `(6E13.5E3)` fixed-width scalar CUBE parsing in `src/cp2kkit/cube.py`

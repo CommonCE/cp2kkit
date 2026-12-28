@@ -26,7 +26,7 @@ class RIHFXTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.source = self.root/'water.xyz'
-        self.source.write_text('3\nsynthetic\nO 0 0 0\nH 1 0 0\nH 0 1 0\n')
+        self.source.write_text('3\nsynthetic\nO 6 6 6\nH 7 6 6\nH 6 7 6\n')
         self.water = read_structure(self.source)
         self.data = self.root/'synthetic data'
         self.data.mkdir()
@@ -52,8 +52,9 @@ class RIHFXTests(unittest.TestCase):
                     for periodic in ('NONE', 'XYZ'):
                         for size in RI_BASIS_SIZES:
                             with self.subTest(f=functional, task=run_type, scf=scf, pbc=periodic, size=size):
+                                cell = (16., 16., 16.) if periodic == 'NONE' else (16., 17., 18.)
                                 text, m = self.generate(functional=functional, run_type=run_type, scf=scf,
-                                                        periodic=periodic, cell=(16., 17., 18.), ri_basis_size=size)
+                                                        periodic=periodic, cell=cell, ri_basis_size=size)
                                 hfx = m['method_profile']['hfx']
                                 ri = hfx['ri']
                                 self.assertEqual(text.count('&RI T\n'), 1)
@@ -110,7 +111,8 @@ class RIHFXTests(unittest.TestCase):
     def test_hf_and_xc_physics_are_preserved(self):
         for functional in ('PBE0', 'HSE06'):
             for periodic in ('NONE', 'XYZ'):
-                changes = dict(functional=functional, periodic=periodic, cell=(13., 14., 15.))
+                cell = (14., 14., 14.) if periodic == 'NONE' else (13., 14., 15.)
+                changes = dict(functional=functional, periodic=periodic, cell=cell)
                 _, direct = self.generate(ri_hfx=False, **changes)
                 _, ri = self.generate(**changes)
                 for key in ('fraction', 'omega', 'interaction_potential', 'cutoff_radius_angstrom',
@@ -278,8 +280,9 @@ class RIHFXTests(unittest.TestCase):
             for periodic in ('NONE', 'XYZ'):
                 for task in ('ENERGY', 'ENERGY_FORCE', 'GEO_OPT'):
                     for scf in ('ot', 'diag'):
+                        cell = (12., 12., 12.) if periodic == 'NONE' else (12., 13., 14.)
                         changes = dict(functional=functional, periodic=periodic, run_type=task,
-                                       scf=scf, cell=(12., 13., 14.))
+                                       scf=scf, cell=cell)
                         _, inherited = self.generate(**changes)
                         text, m = self.generate(ri_metric='TRUNCATED', ri_cutoff_radius=1.7, **changes)
                         hfx = m['method_profile']['hfx']
@@ -365,17 +368,18 @@ class RIHFXTests(unittest.TestCase):
         os.link(table, alias)
         for functional in ('PBE0', 'HSE06'):
             for periodic in ('NONE', 'XYZ'):
-                text, m = self.generate(functional=functional, periodic=periodic, cell=(12., 13., 14.))
+                cell = (12., 12., 12.) if periodic == 'NONE' else (12., 13., 14.)
+                text, m = self.generate(functional=functional, periodic=periodic, cell=cell)
                 self.assertEqual(text.count('T_C_G_DATA '), 1)
                 source = m['data_sources']['hfx_truncated_gamma']
                 self.assertEqual(source['sha256'], hashlib.sha256(original).hexdigest())
                 with self.assertRaises(KitError):
                     write_input(self.water, replace(self.settings, functional=functional, periodic=periodic,
-                                                   cell=(12., 13., 14.)), table)
+                                                   cell=cell), table)
                 self.assertEqual(table.read_bytes(), original)
                 with self.assertRaisesRegex(KitError, 'source/data file'):
                     write_input(self.water, replace(self.settings, functional=functional, periodic=periodic,
-                                                   cell=(12., 13., 14.)), alias)
+                                                   cell=cell), alias)
                 self.assertEqual(alias.read_bytes(), original)
         text, m = self.generate(functional='HSE06', data_dir=None, basis_files=(str(self.orb),))
         self.assertIn('T_C_G_DATA t_c_g.dat', text)

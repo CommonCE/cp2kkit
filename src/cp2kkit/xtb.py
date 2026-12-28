@@ -4,11 +4,12 @@ Model numbers are upstream chooser IDs, not basis or global function IDs.
 CP2K keyword/count/data evidence and custom Multiwfn terms are registered in
 third_party/multiwfn/PROVENANCE.md. No numerical parameters are bundled.
 """
+import copy
 import hashlib
 import math
 import os
 import re
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from . import __version__
@@ -61,11 +62,42 @@ def xtb_counts(symbols):
     return XTB_COUNTS
 
 
-def generate_xtb(structure, settings):
-    """Prepare an isolated closed-shell template; never execute or probe a build."""
-    from .inputgen import (InputSettings, MULTIWFN_CITATIONS, TRAJECTORY_FORMATS,
-                           motion_lines, positive, resolve_geometry, scientific_number)
-    from .menu_registry import MENU_LAYOUT_VERSION
+@dataclass(frozen=True)
+class XTBInputPlan:
+    """Read-only validated GFN-xTB generation plan; no text or manifest built yet."""
+
+    structure: Structure
+    settings: object
+    effective_structure: Structure
+    positions: tuple[tuple[float, float, float], ...]
+    cell: tuple[tuple[float, float, float], ...]
+    translated: bool
+    compatibility: dict
+    modern_tblite: bool
+    non_scf: bool
+    tblite: bool
+    native_scc: bool
+    eps_scf: float | None
+    max_scf: int | None
+    electrons: int
+    electron_reference_counts: dict[str, int]
+    fixed_atoms: tuple[int, ...]
+    fixed_reference: dict | None
+    files: dict[str, str]
+    file_names: tuple[str, ...]
+    data_sources: dict[str, dict]
+    expected_hashes: dict[str, str]
+    warnings: tuple[str, ...]
+
+    @property
+    def kind(self) -> str:
+        return 'xtb'
+
+
+def prepare_xtb(structure, settings, *, _portable_data_names: bool = False) -> XTBInputPlan:
+    """Validate and resolve a bounded GFN-xTB input plan without rendering text."""
+    from .inputgen import (InputSettings, TRAJECTORY_FORMATS,
+                           positive, resolve_geometry)
     s = settings
     compatibility = version_profile(s.cp2k_version, s.method)
     modern_tblite = s.method == 'GFN2-xTB' and compatibility['modern_tblite']
@@ -86,6 +118,7 @@ def generate_xtb(structure, settings):
     conflicts = ('functional', 'dispersion', 'basis_overrides', 'basis_files', 'potential_files',
                  'custom_basis_file', 'custom_basis_name', 'custom_potential_file', 'custom_potential_name',
                  'gapw_profile', 'allow_pbe_potential', 'libxc_available', 'dft_plus_u', 'magnetism',
+                 'poisson_solver',
                  'electron_density', 'spin_density', 'cube_stride', 'cutoff', 'rel_cutoff',
                  *EXTRA_CUBE_FIELDS,
                  'hf_eps_schwarz', 'hf_memory', 'hf_cutoff_radius', 'pbeh_fraction',
@@ -202,6 +235,7 @@ def generate_xtb(structure, settings):
     if structure.source.get('selective_dynamics'):
         warnings.append('POSCAR selective-dynamics constraints are NOT inherited.')
     files, sources = {}, {}
+    names: list[str] = []
     expected_hashes = parameter_hashes(s.cp2k_version)
     if not tblite:
         names = ['xTB0_parameters' if non_scf else compatibility['gfn1_parameter_file']] + ([] if non_scf else ['dftd3.dat'])
@@ -209,7 +243,7 @@ def generate_xtb(structure, settings):
         for name in names:
             file = str((Path(root)/name).resolve()) if root is not None else name
             cp2k_path(file)
-            files[name] = file
+            files[name] = name if (_portable_data_names and root is not None) else file
             if root is not None:
                 _, source = read_text(file)
                 if source['sha256'] != expected_hashes[name]:
@@ -217,6 +251,38 @@ def generate_xtb(structure, settings):
                 sources[name] = source
         if not sources:
             warnings.append('UNVERIFIED TEMPLATE: native model/D3 parameter files are unchecked runtime references; use --data-dir to check pinned bytes.')
+    effective = Structure(structure.symbols.copy(), [row.copy() for row in positions],
+                          [row.copy() for row in cell], [False]*3, structure.source, structure.frame)
+    return XTBInputPlan(
+        structure=structure,
+        settings=s,
+        effective_structure=effective,
+        positions=tuple(tuple(row) for row in positions),
+        cell=tuple(tuple(row) for row in cell),
+        translated=translated,
+        compatibility=compatibility,
+        modern_tblite=modern_tblite,
+        non_scf=non_scf,
+        tblite=tblite,
+        native_scc=native_scc,
+        eps_scf=eps,
+        max_scf=max_scf,
+        electrons=electrons,
+        electron_reference_counts={el: counts[el] for el in sorted(set(structure.symbols))},
+        fixed_atoms=tuple(fixed),
+        fixed_reference=fixed_reference,
+        files=files,
+        file_names=tuple(names),
+        data_sources=sources,
+        expected_hashes=expected_hashes,
+        warnings=tuple(warnings),
+    )
+
+
+def render_xtb(plan: XTBInputPlan) -> str:
+    """Deterministically render a validated GFN-xTB plan to CP2K input text."""
+    from .inputgen import MULTIWFN_CITATIONS, motion_lines, scientific_number
+    s = plan.settings
     lines = ['# Generated by cp2kkit; subset developed with reference to Multiwfn cp2kmate.f90',
              '# Multiwfn references:', *('# '+citation for citation in MULTIWFN_CITATIONS),
              '&GLOBAL', f'  PROJECT {s.project}', f'  RUN_TYPE {s.run_type}', '  PRINT_LEVEL LOW', '&END GLOBAL',
@@ -224,87 +290,105 @@ def generate_xtb(structure, settings):
              '    MULTIPLICITY 1', '    UKS F', '    &QS', '      METHOD XTB',
              f'      EPS_DEFAULT {scientific_number(1e-11 if s.run_type == "ENERGY" else 1e-12)}',
              '      &XTB']
-    if not compatibility['legacy_gfn1']:
+    if not plan.compatibility['legacy_gfn1']:
         # Legacy tblite is activated by its section, not the newer backend enum.
-        if not tblite or modern_tblite:
-            lines.append(f'        GFN_TYPE {"TBLITE" if tblite else "0" if non_scf else "1"}')
-    if tblite:
-        if native_scc:
+        if not plan.tblite or plan.modern_tblite:
+            lines.append(f'        GFN_TYPE {"TBLITE" if plan.tblite else "0" if plan.non_scf else "1"}')
+    if plan.tblite:
+        if plan.native_scc:
             lines.append('        SCC_MIXER AUTO')
-        lines += ['        &TBLITE' if modern_tblite else '        &TBLITE T', '          METHOD GFN2']
-        if modern_tblite:
+        lines += ['        &TBLITE' if plan.modern_tblite else '        &TBLITE T', '          METHOD GFN2']
+        if plan.modern_tblite:
             lines.append(f'          ACCURACY {s.xtb_accuracy:.17g}')
         lines.append('        &END TBLITE')
     else:
-        lines += ['        &PARAMETER', f'          PARAM_FILE_NAME {cp2k_path(files[names[0]])}']
-        if not non_scf:
-            lines.append(f'          DISPERSION_PARAMETER_FILE {cp2k_path(files["dftd3.dat"])}')
+        lines += ['        &PARAMETER', f'          PARAM_FILE_NAME {cp2k_path(plan.files[plan.file_names[0]])}']
+        if not plan.non_scf:
+            lines.append(f'          DISPERSION_PARAMETER_FILE {cp2k_path(plan.files["dftd3.dat"])}')
         lines += ['        &END PARAMETER']
     lines += ['      &END XTB', '    &END QS', '    &SCF']
-    if not non_scf:
-        lines += [f'      EPS_SCF {scientific_number(eps)}', f'      MAX_SCF {max_scf}']
-    if not non_scf and s.scf == 'ot':
+    if not plan.non_scf:
+        lines += [f'      EPS_SCF {scientific_number(plan.eps_scf)}', f'      MAX_SCF {plan.max_scf}']
+    if not plan.non_scf and s.scf == 'ot':
         lines += ['      &OT', '        PRECONDITIONER FULL_SINGLE_INVERSE', '        MINIMIZER DIIS',
                   f'        ALGORITHM {s.ot_algorithm or "STRICT"}', '      &END OT', '      &OUTER_SCF',
-                  f'        EPS_SCF {scientific_number(eps)}', f'        MAX_SCF {s.max_outer_scf}', '      &END OUTER_SCF']
+                  f'        EPS_SCF {scientific_number(plan.eps_scf)}', f'        MAX_SCF {s.max_outer_scf}', '      &END OUTER_SCF']
     else:
         lines += ['      &DIAGONALIZATION', '        ALGORITHM STANDARD', '      &END DIAGONALIZATION']
-        if not non_scf and not native_scc:
+        if not plan.non_scf and not plan.native_scc:
             lines += (['      &MIXING', '        METHOD DIRECT_P_MIXING', '        ALPHA 0.2', '      &END MIXING']
-                      if tblite else ['      &MIXING', '        METHOD BROYDEN_MIXING', '        ALPHA 0.4', '        NBROYDEN 8', '      &END MIXING'])
+                      if plan.tblite else ['      &MIXING', '        METHOD BROYDEN_MIXING', '        ALPHA 0.4', '        NBROYDEN 8', '      &END MIXING'])
     lines += ['      &PRINT', '        &RESTART', '          BACKUP_COPIES 0', '        &END RESTART',
               '      &END PRINT', '    &END SCF', '  &END DFT', '  &SUBSYS', '    &CELL']
-    lines += [f'      {axis}'+''.join(f' {v:14.8f}' for v in row) for axis, row in zip('ABC', cell)]
+    lines += [f'      {axis}'+''.join(f' {v:14.8f}' for v in row) for axis, row in zip('ABC', plan.cell)]
     lines += ['      PERIODIC NONE', '    &END CELL', '    &COORD']
-    lines += [f'      {el:<8}'+''.join(f' {v:13.8f}' for v in row) for el, row in zip(structure.symbols, positions)]
-    lines += ['    &END COORD', '  &END SUBSYS', '&END FORCE_EVAL', *motion_lines(s, fixed)]
-    text = '\n'.join(lines)+'\n'
-    effective = Structure(structure.symbols.copy(), positions, cell, [False]*3, structure.source, structure.frame)
+    lines += [f'      {el:<8}'+''.join(f' {v:13.8f}' for v in row) for el, row in zip(plan.structure.symbols, plan.positions)]
+    lines += ['    &END COORD', '  &END SUBSYS', '&END FORCE_EVAL', *motion_lines(s, plan.fixed_atoms)]
+    return '\n'.join(lines)+'\n'
+
+
+def build_xtb_manifest(plan: XTBInputPlan, text: str | None = None) -> dict:
+    """Assemble the schema 0.1.0 manifest from a validated GFN-xTB plan."""
+    from .inputgen import MULTIWFN_CITATIONS
+    from .menu_registry import MENU_LAYOUT_VERSION
+    if text is None:
+        text = render_xtb(plan)
+    s = plan.settings
+    files = dict(plan.files)
+    sources = copy.deepcopy(plan.data_sources)
+    compatibility = copy.deepcopy(plan.compatibility)
     model = {'family': 'GFN-xTB', 'model': s.method, 'qs_method': 'XTB',
              'upstream_number': next(n for n, name in XTB_NUMBERS.items() if name == s.method),
-             'backend': 'tblite' if tblite else 'CP2K-native', 'backend_version': None, 'tblite_required': tblite,
+             'backend': 'tblite' if plan.tblite else 'CP2K-native', 'backend_version': None, 'tblite_required': plan.tblite,
              'tblite_user_asserted': s.tblite_available, 'build_verified': False, 'runtime_validated': False,
-             'self_consistent': not non_scf, 'solver': 'non-SCC diagonalization' if non_scf else s.scf,
-             'scc_mixer': 'AUTO (native tblite)' if native_scc else None,
-             'convergence_control': None if non_scf else 'tblite ACCURACY' if native_scc else 'CP2K EPS_SCF',
+             'self_consistent': not plan.non_scf, 'solver': 'non-SCC diagonalization' if plan.non_scf else s.scf,
+             'scc_mixer': 'AUTO (native tblite)' if plan.native_scc else None,
+             'convergence_control': None if plan.non_scf else 'tblite ACCURACY' if plan.native_scc else 'CP2K EPS_SCF',
              'version_compatibility': compatibility,
-             'intrinsic_dispersion': 'D4' if non_scf or tblite else 'D3(BJ)',
-             'accuracy': s.xtb_accuracy if modern_tblite else None, 'accuracy_unit': 'dimensionless' if modern_tblite else None,
-             'accuracy_role': 'SCC convergence and numerical setup' if native_scc else 'numerical setup only' if modern_tblite else None,
-             'effective_max_scf': max_scf, 'parameter_source': 'tblite built-in GFN2' if tblite else files,
-             'data_validation': 'backend_unchecked' if tblite else 'source_bytes_checked' if sources else 'unverified_template',
+             'intrinsic_dispersion': 'D4' if plan.non_scf or plan.tblite else 'D3(BJ)',
+             'accuracy': s.xtb_accuracy if plan.modern_tblite else None, 'accuracy_unit': 'dimensionless' if plan.modern_tblite else None,
+             'accuracy_role': 'SCC convergence and numerical setup' if plan.native_scc else 'numerical setup only' if plan.modern_tblite else None,
+             'effective_max_scf': plan.max_scf, 'parameter_source': 'tblite built-in GFN2' if plan.tblite else files,
+             'data_validation': 'backend_unchecked' if plan.tblite else 'source_bytes_checked' if sources else 'unverified_template',
              'reference': compatibility['sources']['input']['url'],
              'count_reference': {'native_definition_sha256':
                                  compatibility['sources']['counts']['sha256'],
                                  'tblite_reference_version': '0.6.0',
                                  'tblite_definition_sha256':
                                  'ad3809ccfe5dde50890ea8e8f365de2541db0c2e27338a29bb812cf0709c7a8a'},
-             'expected_data_sha256': {name: expected_hashes[name] for name in files}}
-    manifest = {'schema_version': SCHEMA_VERSION,
-                'generator': {'name': 'cp2kkit', 'version': __version__, 'menu_layout_version': MENU_LAYOUT_VERSION},
-                'target_software': 'CP2K', 'target_version': s.cp2k_version,
-                'runtime_version': None, 'runtime_validated': False,
-                'references': {'Multiwfn': list(MULTIWFN_CITATIONS), 'notice': 'THIRD_PARTY_NOTICES.md'},
-                'settings': asdict(s), 'method_profile': model,
-                'effective_eps_scf': eps, 'poisson_solver': None,
-                'basis_selection': {'id': None, 'number': None, 'registry_version': 1},
-                'basis_validation': {'status': 'not_applicable', 'runtime_validated': False},
-                'kinds': {}, 'data_sources': sources, 'emitted_data_files': {'xtb': files},
-                'explicit_electron_count': electrons, 'valence_electron_count': None,
-                'electron_count_model': 'xtb_reference_occupation',
-                'electron_reference_counts': {el: counts[el] for el in sorted(set(structure.symbols))},
-                'source_structure': structure.to_dict(), 'generated_structure': effective.to_dict(),
-                'coordinates_translated': translated,
-                'constraints': {'enabled': bool(fixed), 'fixed_atoms': list(fixed), 'index_base': 1,
-                                'coordinate_space': 'fractional' if fixed else None,
-                                'keyword_reference': fixed_reference if fixed else None, 'runtime_validated': False},
-                'wavefunction_output': {'restart_enabled': True, 'restart_backup_copies': 0,
-                                        'section': 'FORCE_EVAL/DFT/SCF/PRINT/RESTART', 'runtime_validated': False},
-                'motion_output': {'enabled': s.run_type == 'GEO_OPT',
-                                  'trajectory_format': s.trajectory_format if s.run_type == 'GEO_OPT' else None,
-                                  'restart_backup_copies': 0 if s.run_type == 'GEO_OPT' else None,
-                                  'trust_radius_angstrom': s.trust_radius if s.run_type == 'GEO_OPT' and s.optimizer in {'BFGS', 'LBFGS'} else None},
-                'units': {'coordinates': 'angstrom', 'cell': 'angstrom', 'trust_radius': 'angstrom', 'xtb_accuracy': 'dimensionless'},
-                'warnings': warnings, 'input_text': text,
-                'input_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()}
-    return text, manifest
+             'expected_data_sha256': {name: plan.expected_hashes[name] for name in files}}
+    return {'schema_version': SCHEMA_VERSION,
+            'generator': {'name': 'cp2kkit', 'version': __version__, 'menu_layout_version': MENU_LAYOUT_VERSION},
+            'target_software': 'CP2K', 'target_version': s.cp2k_version,
+            'runtime_version': None, 'runtime_validated': False,
+            'references': {'Multiwfn': list(MULTIWFN_CITATIONS), 'notice': 'THIRD_PARTY_NOTICES.md'},
+            'settings': asdict(s), 'method_profile': model,
+            'effective_eps_scf': plan.eps_scf, 'poisson_solver': None,
+            'basis_selection': {'id': None, 'number': None, 'registry_version': 1},
+            'basis_validation': {'status': 'not_applicable', 'runtime_validated': False},
+            'kinds': {}, 'data_sources': sources, 'emitted_data_files': {'xtb': files},
+            'explicit_electron_count': plan.electrons, 'valence_electron_count': None,
+            'electron_count_model': 'xtb_reference_occupation',
+            'electron_reference_counts': dict(plan.electron_reference_counts),
+            'source_structure': plan.structure.to_dict(), 'generated_structure': plan.effective_structure.to_dict(),
+            'coordinates_translated': plan.translated,
+            'constraints': {'enabled': bool(plan.fixed_atoms), 'fixed_atoms': list(plan.fixed_atoms), 'index_base': 1,
+                            'coordinate_space': 'fractional' if plan.fixed_atoms else None,
+                            'keyword_reference': copy.deepcopy(plan.fixed_reference) if plan.fixed_atoms else None,
+                            'runtime_validated': False},
+            'wavefunction_output': {'restart_enabled': True, 'restart_backup_copies': 0,
+                                    'section': 'FORCE_EVAL/DFT/SCF/PRINT/RESTART', 'runtime_validated': False},
+            'motion_output': {'enabled': s.run_type == 'GEO_OPT',
+                              'trajectory_format': s.trajectory_format if s.run_type == 'GEO_OPT' else None,
+                              'restart_backup_copies': 0 if s.run_type == 'GEO_OPT' else None,
+                              'trust_radius_angstrom': s.trust_radius if s.run_type == 'GEO_OPT' and s.optimizer in {'BFGS', 'LBFGS'} else None},
+            'units': {'coordinates': 'angstrom', 'cell': 'angstrom', 'trust_radius': 'angstrom', 'xtb_accuracy': 'dimensionless'},
+            'warnings': list(plan.warnings), 'input_text': text,
+            'input_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()}
+
+
+def generate_xtb(structure, settings):
+    """Prepare an isolated closed-shell template; never execute or probe a build."""
+    plan = prepare_xtb(structure, settings)
+    text = render_xtb(plan)
+    return text, build_xtb_manifest(plan, text)

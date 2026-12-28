@@ -9,7 +9,7 @@ from .hybrid import HFX_FIELDS
 from .ri_hfx import RI_FIELDS
 from .input_tui import (Cancelled, SessionExit, Menu, GROUPS, field_display,
                         parse_value, visible_fields)
-from .inputgen import InputSettings, generate_input, write_input
+from .inputgen import InputSettings, generate_input, prepare_input, write_input
 from .menu_registry import ENTRIES, BY_TOKEN, CATEGORY_NAMES, MENU_LAYOUT_VERSION
 from .presentation import require_terminal
 from .structure import read_structure
@@ -30,7 +30,7 @@ def compatibility(menu, values):
     try:
         if not values['path']:
             raise KitError('Structure path is required; use s to load a structure')
-        generate_input(read_structure(values['path'], values['frame']), settings_from(values))
+        prepare_input(read_structure(values['path'], values['frame']), settings_from(values))
     except (KitError, OSError) as exc:
         menu.show(f'Warning: draft needs attention: {exc}. Values retained; no automatic changes.')
 

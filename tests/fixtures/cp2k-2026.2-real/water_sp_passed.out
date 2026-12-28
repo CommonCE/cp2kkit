@@ -1,0 +1,108 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         4
+ DBCSR| OMP: Max number of threads                                             4
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                          example-host
+ **    ****   ******    PROGRAM STARTED BY                          example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                                    /example/cp2k/data
+ CP2K| Input file name                                                     w.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                     w_auto
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| FFT library                                                       FFTW3
+ GLOBAL| Diagonalization library                                            ELPA
+ GLOBAL| Cholesky decomposition library                                ScaLAPACK
+ GLOBAL| DGEMM library                                                      BLAS
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| MPI I/O enabled                                                       T
+ GLOBAL| Total number of message passing processes                             1
+ GLOBAL| Number of distributed systems (nodes)                                 1
+ GLOBAL| Number of threads for this process                                    4
+ GLOBAL| This output is from process                                           0
+ GLOBAL| CPU model name                                              Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          3
+                             - Shell sets:                                     3
+                             - Shells:                                        11
+                             - Primitive Cartesian functions:                 15
+                             - Cartesian basis functions:                     24
+                             - Spherical basis functions:                     23
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        --------------------------------------------------------
+                        max_scf:                                              25
+                        eps_scf:                                        1.00E-06
+                        --------------------------------------------------------
+                        Outer loop SCF in use 
+                        eps_scf                                         1.00E-06
+                        max_scf                                               20
+
+ Extrapolation method: initial_guess
+
+ Number of electrons:                                                          8
+ Number of occupied orbitals:                                                  4
+ Number of molecular orbitals:                                                 4
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 OT DIIS     0.15E+00    1.0     0.39352632       -15.5156004354 -1.55E+01
+    25 OT DIIS     0.15E+00    0.7     0.00000971       -17.2110141417 -2.71E-10
+
+  Leaving inner SCF loop after reaching    25 steps.
+
+  Total energy:                                               -17.21101414174784
+
+  outer SCF iter =    1 RMS gradient =   0.97E-05 energy =        -17.2110141417
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 OT DIIS     0.15E+00    1.2     0.00000422       -17.2110141419 -1.96E-10
+     2 OT DIIS     0.15E+00    0.5     0.00000196       -17.2110141421 -1.37E-10
+     3 OT DIIS     0.15E+00    0.5     0.00000115       -17.2110141421 -2.05E-11
+     4 OT DIIS     0.15E+00    0.5     0.00000016       -17.2110141421 -7.74E-12
+
+  *** SCF run converged in     4 steps ***
+
+  Total energy:                                               -17.21101414210908
+
+  outer SCF iter =    2 RMS gradient =   0.16E-06 energy =        -17.2110141421
+  outer SCF loop converged in   2 iterations or   29 steps
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.211014142109079
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                              example-host
+ **    ****   ******    PROGRAM RAN BY                              example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

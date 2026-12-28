@@ -59,7 +59,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade "setuptools>=77"
       - run: python -m pip install --no-build-isolation -e ".[mcp]"
-      - run: python -m unittest tests.test_agent_workspace tests.test_agent tests.test_mcp_server -v
+      - run: python -m unittest tests.test_agent_workspace tests.test_agent tests.test_agent2 tests.test_mcp_server -v
       - run: cp2kkit-mcp --version
 
   packaging:

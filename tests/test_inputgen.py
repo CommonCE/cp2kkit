@@ -253,15 +253,16 @@ class InputGenerationTests(unittest.TestCase):
             structure = read_xyz(path)
             _, m = generate_input(structure, InputSettings())
             self.assertEqual(m["poisson_solver"], "PERIODIC")
-            _, overridden = generate_input(structure, replace(self.settings, cell=(12., 13., 14.)))
+            _, overridden = generate_input(structure, replace(self.settings, cell=(12., 13., 14.), poisson_solver="MT"))
             self.assertEqual(overridden["generated_structure"]["pbc"], [False]*3)
             self.assertEqual(overridden["source_structure"]["pbc"], [True]*3)
             self.assertEqual(overridden["generated_structure"]["cell"][0], [12., 0., 0.])
 
     def test_explicit_cell_does_not_translate(self):
-        _, m = generate_input(self.water, replace(self.settings, cell=(20., 20., 20.)))
+        centered = replace(self.water, positions=[[10.0, 10.0, 10.0], [10.0, 10.76, 10.59], [10.0, 9.24, 10.59]])
+        _, m = generate_input(centered, replace(self.settings, cell=(20., 20., 20.)))
         self.assertFalse(m["coordinates_translated"])
-        self.assertEqual(m["generated_structure"]["positions"], self.water.positions)
+        self.assertEqual(m["generated_structure"]["positions"], centered.positions)
 
     def test_local_data_headers_and_hashes(self):
         # Invented structurally complete payloads, NOT scientific parameters.

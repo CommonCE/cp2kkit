@@ -11,6 +11,7 @@ Tian Lu, Feiwu Chen, J. Comput. Chem. 33, 580-592 (2012), doi:10.1002/jcc.22885.
 Tian Lu, J. Chem. Phys. 161, 082503 (2024), doi:10.1063/5.0216272.
 No CP2K execution or input preprocessor expansion is performed.
 """
+import copy
 import hashlib
 import math
 import os
@@ -73,6 +74,9 @@ VALENCE = dict(zip(_SR_ELEMENTS, _SR_VALENCES))
 DIFFUSE_ELEMENTS = set("H C N O F Si P S Cl".split())
 PBE_ONLY_ELEMENTS = set("Nb Tc Cd Sn Hf Ta Re Os Ir Pt Hg Tl Po At Rn".split())
 PERIODICITIES = ("NONE", "X", "Y", "Z", "XY", "XZ", "YZ", "XYZ")
+POISSON_SOLVERS = ("PERIODIC", "ANALYTIC", "MT", "WAVELET")
+WAVELET_MIN_FACE_MARGIN_ANGSTROM = 1.0
+WAVELET_RECOMMENDED_FACE_MARGIN_ANGSTROM = 3.0
 TRAJECTORY_FORMATS = ("PDB", "XYZ", "EXTXYZ")
 
 
@@ -86,6 +90,7 @@ class InputSettings:
     charge: int = 0
     multiplicity: int | None = None
     periodic: str | None = None
+    poisson_solver: str | None = None  # auto: PERIODIC (XYZ), WAVELET (NONE), ANALYTIC (1D/2D); MT for isolated vibration
     cell: tuple[float, float, float] | None = None  # orthorhombic, angstrom
     vacuum: float = 5.0  # each side, angstrom; only for isolated cell construction
     scf: str = "ot"
@@ -183,6 +188,12 @@ class InputSettings:
                                               for el, basis in values['basis_overrides'])
         if 'aux_basis_files' in values and not isinstance(values['aux_basis_files'], (tuple, list)):
             raise KitError('aux_basis_files config must be a list of literal file paths')
+        if values.get('poisson_solver') is not None:
+            raw_solver = values['poisson_solver']
+            if not isinstance(raw_solver, str):
+                raise KitError(f'Unsupported poisson_solver: {raw_solver}')
+            cleaned_solver = raw_solver.strip()
+            values['poisson_solver'] = None if cleaned_solver.lower() == 'auto' else cleaned_solver.upper()
         for name in ('cell', 'kpoints', 'cube_stride', 'basis_files', 'potential_files', 'aux_basis_files'):
             if values.get(name) is not None:
                 values[name] = tuple(values[name])
@@ -225,8 +236,13 @@ def geometry_number(value):
     return 0.0 if rounded == 0.0 else rounded
 
 
-def resolve_geometry(structure, s):
-    """Shared angstrom geometry/PBC resolution, without changing the physical model."""
+def _is_orthorhombic_cell(cell):
+    return (all(cell[i][j] == 0.0 for i in range(3) for j in range(3) if i != j)
+            and all(cell[i][i] > 0.0 for i in range(3)))
+
+
+def resolve_periodicity(structure, s):
+    """Resolve effective periodicity string from settings or structure PBC."""
     periodic = s.periodic
     if periodic is None and structure.pbc is not None:
         if len(structure.pbc) != 3 or any(type(v) is not bool for v in structure.pbc):
@@ -234,6 +250,81 @@ def resolve_geometry(structure, s):
         periodic = "".join(axis for axis, flag in zip("XYZ", structure.pbc) if flag) or "NONE"
     if periodic not in PERIODICITIES:
         raise KitError("Periodicity is unknown: specify --periodic explicitly (NONE for isolated molecules)")
+    return periodic
+
+
+def resolve_poisson_solver(s, periodic):
+    """Resolve effective CP2K POISSON_SOLVER and validate compatibility with periodicity."""
+    if s.poisson_solver not in (None, *POISSON_SOLVERS):
+        raise KitError(f"Unsupported Poisson solver: {s.poisson_solver}")
+    if s.run_type == vibration.TASK:
+        if periodic == "NONE":
+            if s.poisson_solver not in (None, "MT"):
+                raise KitError("Molecular VIBRATIONAL_ANALYSIS currently requires POISSON_SOLVER MT (or auto); no solver is changed")
+            return "MT", ("user_explicit" if s.poisson_solver == "MT" else "task_preset")
+        if periodic == "XYZ":
+            if s.poisson_solver not in (None, "PERIODIC"):
+                raise KitError("Periodic VIBRATIONAL_ANALYSIS currently requires POISSON_SOLVER PERIODIC (or auto); no solver is changed")
+            return "PERIODIC", ("user_explicit" if s.poisson_solver == "PERIODIC" else "task_preset")
+        return (s.poisson_solver or "ANALYTIC"), ("user_explicit" if s.poisson_solver else "auto")
+    if s.poisson_solver is not None:
+        solver, origin = s.poisson_solver, "user_explicit"
+    else:
+        solver = "PERIODIC" if periodic == "XYZ" else "WAVELET" if periodic == "NONE" else "ANALYTIC"
+        origin = "auto"
+    if solver == "PERIODIC" and periodic != "XYZ":
+        raise KitError("POISSON_SOLVER PERIODIC requires XYZ periodicity in CP2K")
+    if solver == "MT" and periodic == "XYZ":
+        raise KitError("POISSON_SOLVER MT does not support full XYZ periodicity in CP2K")
+    if solver == "WAVELET" and periodic in {"X", "Y", "Z"}:
+        raise KitError("POISSON_SOLVER WAVELET does not support 1D periodicity (X/Y/Z) in CP2K")
+    return solver, origin
+
+
+def validate_poisson_cell(solver, periodic, cell, positions):
+    """Validate CP2K cell shape and isolated placement constraints for the effective Poisson solver."""
+    warnings = []
+    if solver == "WAVELET":
+        if periodic == "NONE":
+            if not (_is_orthorhombic_cell(cell)
+                    and math.isclose(cell[0][0], cell[1][1], rel_tol=0.0, abs_tol=1e-6)
+                    and math.isclose(cell[1][1], cell[2][2], rel_tol=0.0, abs_tol=1e-6)):
+                raise KitError(
+                    "POISSON_SOLVER WAVELET with PERIODIC NONE requires a cubic orthorhombic cell (A = B = C); "
+                    "use a cubic --cell L L L, omit --cell to build a centered cubic box automatically, "
+                    "or select --poisson-solver MT"
+                )
+            side = cell[0][0]
+            if any(pos[j] <= 0.0 or pos[j] >= side for pos in positions for j in range(3)):
+                raise KitError(
+                    "POISSON_SOLVER WAVELET with PERIODIC NONE requires all atoms strictly inside [0, L] "
+                    "(atoms on or outside cell faces cause wrong WAVELET energies); center coordinates in the cubic box, "
+                    "omit --cell to build a centered cubic box automatically, or select --poisson-solver MT"
+                )
+            min_margin = min(min(pos[j], side - pos[j]) for pos in positions for j in range(3))
+            if min_margin < WAVELET_MIN_FACE_MARGIN_ANGSTROM:
+                raise KitError(
+                    f"POISSON_SOLVER WAVELET with PERIODIC NONE requires at least {WAVELET_MIN_FACE_MARGIN_ANGSTROM:g} "
+                    "angstrom clearance from every cell face (minimum observed clearance: "
+                    f"{min_margin:.3f} angstrom); center coordinates in a larger cubic box, "
+                    "omit --cell with sufficient --vacuum, or select --poisson-solver MT"
+                )
+            if min_margin < WAVELET_RECOMMENDED_FACE_MARGIN_ANGSTROM:
+                warnings.append(
+                    f"WAVELET minimum atomic clearance to a cell face is {min_margin:.2f} angstrom (< 3.0 angstrom); "
+                    "electronic density tails may touch cell boundaries and degrade WAVELET accuracy."
+                )
+        elif periodic in {"XY", "XZ", "YZ"} and not _is_orthorhombic_cell(cell):
+            raise KitError("POISSON_SOLVER WAVELET with 2D periodicity requires an axis-aligned orthorhombic cell")
+    elif solver == "MT":
+        if not _is_orthorhombic_cell(cell):
+            raise KitError("POISSON_SOLVER MT requires an axis-aligned orthorhombic cell")
+    return warnings
+
+
+def resolve_geometry(structure, s, *, poisson_solver=None):
+    """Shared angstrom geometry/PBC resolution, without changing the physical model."""
+    periodic = resolve_periodicity(structure, s)
     if s.run_type == "CELL_OPT" and periodic != "XYZ":
         raise KitError("CELL_OPT currently requires full XYZ periodicity")
     positions = [row.copy() for row in structure.positions]
@@ -250,9 +341,15 @@ def resolve_geometry(structure, s):
             raise KitError("Periodic calculations require a source cell or explicit --cell A B C")
         lower = [min(row[j] for row in positions) for j in range(3)]
         upper = [max(row[j] for row in positions) for j in range(3)]
-        lengths = [upper[j] - lower[j] + 2*s.vacuum for j in range(3)]
-        cell = [[lengths[0], 0.0, 0.0], [0.0, lengths[1], 0.0], [0.0, 0.0, lengths[2]]]
-        positions = [[row[j] - lower[j] + s.vacuum for j in range(3)] for row in positions]
+        if poisson_solver == "WAVELET":
+            side = max(upper[j] - lower[j] + 2 * s.vacuum for j in range(3))
+            cell = [[side, 0.0, 0.0], [0.0, side, 0.0], [0.0, 0.0, side]]
+            center = [(lower[j] + upper[j]) / 2.0 for j in range(3)]
+            positions = [[row[j] - center[j] + side / 2.0 for j in range(3)] for row in positions]
+        else:
+            lengths = [upper[j] - lower[j] + 2 * s.vacuum for j in range(3)]
+            cell = [[lengths[0], 0.0, 0.0], [0.0, lengths[1], 0.0], [0.0, 0.0, lengths[2]]]
+            positions = [[row[j] - lower[j] + s.vacuum for j in range(3)] for row in positions]
         translated = True
     if len(cell) != 3 or any(len(row) != 3 or not all(math.isfinite(v) for v in row) for row in cell):
         raise KitError("Cell must contain three finite angstrom vectors")
@@ -299,20 +396,74 @@ def motion_lines(s, fixed_atoms):
     return lines
 
 
-def generate_input(structure: Structure, settings: InputSettings, *, _common_ngrids=None):
-    """Return complete input/manifest; optional workflow includes fragment manifests."""
-    from .xtb import METHODS, generate_xtb
-    vibration.validate_request(settings)
-    validate_cube_requests(settings)
-    if settings.method not in METHODS:
-        raise KitError(f'Unsupported method: {settings.method}')
-    if settings.method != 'DFT':
-        return generate_xtb(structure, settings)
-    if type(settings.density_difference) is not bool:
-        raise KitError("density_difference must be Boolean")
-    if settings.density_difference:
-        from .density_workflow import generate_difference
-        return generate_difference(structure, settings)
+@dataclass(frozen=True)
+class PlannedOutputFile:
+    """One deterministic output artifact computed from a validated plan."""
+
+    path: Path
+    kind: str
+    content: str
+    sha256: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class DFTInputPlan:
+    """Read-only validated DFT generation plan; no text or manifest built yet."""
+
+    structure: Structure
+    settings: InputSettings
+    effective_structure: Structure
+    periodic: str
+    positions: tuple[tuple[float, float, float], ...]
+    cell: tuple[tuple[float, float, float], ...]
+    translated: bool
+    atom_labels: tuple[str, ...]
+    kinds: dict[str, dict]
+    hubbard: tuple[tuple[str, int, float], ...]
+    magnetism: tuple[tuple[str, float], ...] | None
+    uks: bool
+    all_electron: bool
+    qs_method: str
+    method_profile: object
+    element_records: dict[str, dict]
+    gapw: dict | None
+    ot_algorithm: str | None
+    ngrids: int | None
+    common_ngrids_locked: bool
+    electrons: int
+    eps_scf: float
+    effective_qs_eps: float
+    solver: str
+    solver_origin: str
+    optimizing: bool
+    fixed_atoms: tuple[int, ...]
+    vib: dict | None
+    density_enabled: bool
+    stride: tuple[int, int, int]
+    density_each: dict[str, int]
+    extra_cubes: dict
+    admm: dict | None
+    hfx: dict | None
+    nonlocal_xc: dict
+    basis_files: tuple[str, ...]
+    files: dict[str, str]
+    emitted_basis_files: tuple[str, ...]
+    emitted_potential: str
+    data_sources: dict[str, dict]
+    data_checked: bool
+    restart_filename: str
+    explicit_forces: bool
+    warnings: tuple[str, ...]
+
+    @property
+    def kind(self) -> str:
+        return 'dft'
+
+
+def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_ngrids=None,
+                      _portable_data_names: bool = False) -> DFTInputPlan:
+    """Validate and resolve a bounded DFT input plan without rendering text or manifest."""
     if _common_ngrids not in (None, 5):
         raise KitError("Invalid internal common-grid lock")
     if type(settings.write_json) is not bool:
@@ -412,13 +563,16 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
         raise KitError(f"Charge/multiplicity inconsistent with {electrons} {model}")
     extra_cubes, cube_warnings = resolve_extra_cubes(s, all_electron=all_electron,
                                                     electrons=electrons, uks=uks, stride=stride)
-    periodic, positions, cell, translated = resolve_geometry(structure, s)
+    periodic_preview = resolve_periodicity(structure, s)
+    solver, solver_origin = resolve_poisson_solver(s, periodic_preview)
+    periodic, positions, cell, translated = resolve_geometry(structure, s, poisson_solver=solver)
     constraints_active = optimizing or (s.run_type == vibration.TASK and periodic == 'XYZ')
     if constraints_active and not optimizing:
         selection, fixed_atoms = resolve_fixed_atoms(s.fixed_atoms, len(structure.symbols), True, s.cp2k_version)
         s = replace(s, fixed_atoms=selection)
     vib = vibration.resolve(s, periodic=periodic, all_electron=all_electron,
                             elements=elements, cell=cell, positions=positions, fixed_atoms=fixed_atoms)
+    poisson_warnings = [] if vib else validate_poisson_cell(solver, periodic, cell, positions)
     effective_qs_eps = vibration.EPS_DEFAULT if vib else qs_eps_default(s.run_type)
     if s.kpoints != (1, 1, 1) and (periodic != "XYZ" or s.scf != "diag"):
         raise KitError("Non-Gamma kpoints require XYZ periodicity and diagonalization (--scf diag)")
@@ -428,12 +582,14 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
         positive(s.smearing, "smearing temperature")
         if s.scf != "diag" or s.added_mos < 1:
             raise KitError("Smearing requires diagonalization and positive added_mos")
-    solver = vib['poisson_solver'] if vib else (
-        "PERIODIC" if periodic == "XYZ" else "WAVELET" if periodic == "NONE" else "ANALYTIC")
+    if vib:
+        solver = vib['poisson_solver']
+        solver_origin = vib['poisson_solver_origin']
     warnings = ["Generated template is not CP2K-runtime validated; converge basis, cutoff and kpoints for the target property.",
                 "Only geometry/cell/PBC are read from the source; charge, spin, method and per-kind settings are NOT inherited."]
     warnings.extend(method_warnings)
     warnings.extend(cube_warnings)
+    warnings.extend(poisson_warnings)
     if vib:
         warnings.extend(vibration.PERIODIC_WARNINGS if vib['scope'] == 'periodic_partial_hessian' else vibration.WARNINGS)
         if uks:
@@ -459,6 +615,8 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
         warnings.append('Non-SR MOLOPT functions may increase cost/overlap ill-conditioning; converge basis and grid independently. Increasing CUTOFF does not complete the Gaussian basis.')
     if periodic == "NONE" and solver == 'WAVELET':
         warnings.append("WAVELET requires electronic density to vanish at cell faces; verify box size and molecular placement.")
+    elif solver == 'MT' and not vib:
+        warnings.append("POISSON_SOLVER MT requires non-periodic box lengths exceeding twice the electronic-density extent; verify vacuum and box size convergence.")
     elif solver == 'ANALYTIC':
         warnings.append("Low-dimensional ANALYTIC Poisson solver converges slowly; check vacuum and electrostatic convergence.")
     if s.scf == "ot":
@@ -547,14 +705,6 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
     if not data_checked:
         reason = 'actual all-electron basis/nuclear potential files' if all_electron else 'actual basis/potential files or basis q matching'
         warnings.append(f'UNVERIFIED TEMPLATE: {reason} have not all been checked. Supply --data-dir or explicit files; catalog evidence is not an installed-data or runtime validation.')
-    def num(v):
-        return format(v, ".17g")
-    lines = ["# Generated by cp2kkit; subset developed with reference to Multiwfn cp2kmate.f90",
-             "# Multiwfn references:", *("# " + citation for citation in MULTIWFN_CITATIONS),
-             "&GLOBAL", f"  PROJECT {s.project}", f"  RUN_TYPE {s.run_type}", "  PRINT_LEVEL LOW", "&END GLOBAL",
-             "&FORCE_EVAL", "  METHOD Quickstep"]
-    if s.run_type == "CELL_OPT":
-        lines.append("  STRESS_TENSOR ANALYTICAL")
     restart_filename = s.project+'-RESTART'+('.wfn' if s.kpoints == (1, 1, 1) else '.kp')
     # Only files with orbital records qualify for portable UZH aliases; an
     # auxiliary-only file must not pass all() on an empty orbital selection.
@@ -568,79 +718,155 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
     emitted_potential = ('POTENTIAL_UZH' if not s.potential_files and
                          all(r['basis_protocol'] == 'uzh-pbe' for r in element_records.values())
                          else files['potential'])
-    if hfx is not None:
+    if hfx is not None or (_portable_data_names and data_root is not None):
         explicit_basis_sources = {str(Path(file).resolve()) for file in (*s.basis_files, *s.aux_basis_files)}
         emitted_basis_files = sorted({hybrid_runtime_file(file, data_root, explicit=file in explicit_basis_sources)
                                       for file in emitted_basis_files})
         emitted_potential = hybrid_runtime_file(emitted_potential, data_root, explicit=bool(s.potential_files))
-        if data_root is not None:
+        if _portable_data_names and data_root is not None:
+            if s.dispersion != 'none':
+                files['dispersion'] = hybrid_runtime_file(files['dispersion'], data_root, explicit=False)
+            if method_profile.nonlocal_type:
+                nonlocal_xc['kernel_file'] = hybrid_runtime_file(nonlocal_xc['kernel_file'], data_root, explicit=False)
+        if hfx is not None and data_root is not None:
             warnings.append('Automatic hybrid data files in the selected data directory use short runtime filenames; '
                             'set CP2K_DATA_DIR to the corresponding data directory on the execution machine or stage '
                             'the same files in the run directory. Explicit file overrides retain their paths. '
                             'Absolute checked source paths/hashes remain provenance, not deployment validation.')
-    lines += ['  &DFT', *(f'    BASIS_SET_FILE_NAME {cp2k_long_path(file)}' for file in emitted_basis_files),
-              f'    POTENTIAL_FILE_NAME {cp2k_long_path(emitted_potential)}', f"    CHARGE {s.charge}",
-              f"    MULTIPLICITY {s.multiplicity}", f"    UKS {'T' if uks else 'F'}", *ri_dft_lines(hfx),
-              "    &QS", f"      METHOD {qs_method}", f"      EPS_DEFAULT {scientific_number(effective_qs_eps)}",
-              *(f"      {key} {scientific_number(value)}" for key, value in (gapw['qs'] if gapw else {}).items()), "    &END QS",
+    for file in emitted_basis_files:
+        cp2k_long_path(file)
+    cp2k_long_path(emitted_potential)
+    if s.dispersion != 'none':
+        cp2k_long_path(files['dispersion'])
+    if method_profile.nonlocal_type:
+        cp2k_long_path(nonlocal_xc['kernel_file'])
+    explicit_forces = hfx is not None and s.run_type == 'ENERGY_FORCE'
+    effective = Structure(structure.symbols.copy(), [row.copy() for row in positions],
+                          [row.copy() for row in cell], [axis in periodic for axis in "XYZ"],
+                          structure.source, structure.frame)
+    return DFTInputPlan(
+        structure=structure,
+        settings=s,
+        effective_structure=effective,
+        periodic=periodic,
+        positions=tuple(tuple(row) for row in positions),
+        cell=tuple(tuple(row) for row in cell),
+        translated=translated,
+        atom_labels=tuple(atom_labels),
+        kinds=kinds,
+        hubbard=tuple(hubbard),
+        magnetism=tuple(magnetism) if magnetism is not None else None,
+        uks=uks,
+        all_electron=all_electron,
+        qs_method=qs_method,
+        method_profile=method_profile,
+        element_records=element_records,
+        gapw=gapw,
+        ot_algorithm=ot_algorithm,
+        ngrids=ngrids,
+        common_ngrids_locked=_common_ngrids is not None,
+        electrons=electrons,
+        eps_scf=eps,
+        effective_qs_eps=effective_qs_eps,
+        solver=solver,
+        solver_origin=solver_origin,
+        optimizing=optimizing,
+        fixed_atoms=tuple(fixed_atoms),
+        vib=vib,
+        density_enabled=density_enabled,
+        stride=tuple(stride),
+        density_each=density_each,
+        extra_cubes=extra_cubes,
+        admm=admm,
+        hfx=hfx,
+        nonlocal_xc=nonlocal_xc,
+        basis_files=tuple(basis_files),
+        files=files,
+        emitted_basis_files=tuple(emitted_basis_files),
+        emitted_potential=emitted_potential,
+        data_sources=data_sources,
+        data_checked=data_checked,
+        restart_filename=restart_filename,
+        explicit_forces=explicit_forces,
+        warnings=tuple(warnings),
+    )
+
+
+def render_dft_input(plan: DFTInputPlan) -> str:
+    """Deterministically render a validated DFT plan to CP2K input text."""
+    s = plan.settings
+    u_by_element = {el: (angular, energy) for el, angular, energy in plan.hubbard}
+    def num(v):
+        return format(v, ".17g")
+    lines = ["# Generated by cp2kkit; subset developed with reference to Multiwfn cp2kmate.f90",
+             "# Multiwfn references:", *("# " + citation for citation in MULTIWFN_CITATIONS),
+             "&GLOBAL", f"  PROJECT {s.project}", f"  RUN_TYPE {s.run_type}", "  PRINT_LEVEL LOW", "&END GLOBAL",
+             "&FORCE_EVAL", "  METHOD Quickstep"]
+    if s.run_type == "CELL_OPT":
+        lines.append("  STRESS_TENSOR ANALYTICAL")
+    lines += ['  &DFT', *(f'    BASIS_SET_FILE_NAME {cp2k_long_path(file)}' for file in plan.emitted_basis_files),
+              f'    POTENTIAL_FILE_NAME {cp2k_long_path(plan.emitted_potential)}', f"    CHARGE {s.charge}",
+              f"    MULTIPLICITY {s.multiplicity}", f"    UKS {'T' if plan.uks else 'F'}", *ri_dft_lines(plan.hfx),
+              "    &QS", f"      METHOD {plan.qs_method}", f"      EPS_DEFAULT {scientific_number(plan.effective_qs_eps)}",
+              *(f"      {key} {scientific_number(value)}" for key, value in (plan.gapw['qs'] if plan.gapw else {}).items()), "    &END QS",
               "    &MGRID", f"      CUTOFF [Ry] {num(s.cutoff)}", f"      REL_CUTOFF [Ry] {num(s.rel_cutoff)}",
-              *([f"      NGRIDS {ngrids}"] if ngrids is not None else []), "    &END MGRID",
-              "    &POISSON", f"      PERIODIC {periodic}", f"      POISSON_SOLVER {solver}", "    &END POISSON",
-              "    &SCF", f"      EPS_SCF {scientific_number(eps)}", f"      MAX_SCF {s.max_scf}"]
-    if hubbard:
+              *([f"      NGRIDS {plan.ngrids}"] if plan.ngrids is not None else []), "    &END MGRID",
+              "    &POISSON", f"      PERIODIC {plan.periodic}", f"      POISSON_SOLVER {plan.solver}", "    &END POISSON",
+              "    &SCF", f"      EPS_SCF {scientific_number(plan.eps_scf)}", f"      MAX_SCF {s.max_scf}"]
+    if plan.hubbard:
         # PLUS_U_METHOD belongs in DFT, not SCF; insert before &QS.
         lines.insert(lines.index('    &QS'), '    PLUS_U_METHOD MULLIKEN')
     if s.scf == "ot":
         lines += ["      &OT", "        PRECONDITIONER FULL_ALL", "        MINIMIZER DIIS",
-                  f"        ALGORITHM {ot_algorithm}", "      &END OT",
-                  "      &OUTER_SCF", f"        EPS_SCF {scientific_number(eps)}", f"        MAX_SCF {s.max_outer_scf}", "      &END OUTER_SCF"]
+                  f"        ALGORITHM {plan.ot_algorithm}", "      &END OT",
+                  "      &OUTER_SCF", f"        EPS_SCF {scientific_number(plan.eps_scf)}", f"        MAX_SCF {s.max_outer_scf}", "      &END OUTER_SCF"]
     else:
-        added_mos = ' '.join([str(s.added_mos)] * (2 if uks else 1))
+        added_mos = ' '.join([str(s.added_mos)] * (2 if plan.uks else 1))
         lines += [f"      ADDED_MOS {added_mos}", "      &DIAGONALIZATION", "        ALGORITHM STANDARD", "      &END DIAGONALIZATION",
                   "      &MIXING", "        METHOD BROYDEN_MIXING", "        ALPHA 0.4", "        NBROYDEN 8", "      &END MIXING"]
         if s.smearing is not None:
             lines += ["      &SMEAR", "        METHOD FERMI_DIRAC", f"        ELECTRONIC_TEMPERATURE [K] {num(s.smearing)}", "      &END SMEAR"]
     lines += ['      &PRINT', '        &RESTART', '          BACKUP_COPIES 0',
-              '        &END RESTART', '      &END PRINT', '    &END SCF', *admm_lines(admm),
-              '    &XC', *xc_lines(s.functional, method_profile), *hf_lines(hfx)]
+              '        &END RESTART', '      &END PRINT', '    &END SCF', *admm_lines(plan.admm),
+              '    &XC', *xc_lines(s.functional, plan.method_profile), *hf_lines(plan.hfx)]
     if s.dispersion != "none":
         lines += ["      &VDW_POTENTIAL", "        POTENTIAL_TYPE PAIR_POTENTIAL", "        &PAIR_POTENTIAL",
                   f"          TYPE {'DFTD3' if s.dispersion == 'd3' else 'DFTD3(BJ)'}",
-                  f'          PARAMETER_FILE_NAME {cp2k_long_path(files["dispersion"])}', f"          REFERENCE_FUNCTIONAL {method_profile.dispersion_reference or s.functional}",
+                  f'          PARAMETER_FILE_NAME {cp2k_long_path(plan.files["dispersion"])}', f"          REFERENCE_FUNCTIONAL {plan.method_profile.dispersion_reference or s.functional}",
                   "        &END PAIR_POTENTIAL", "      &END VDW_POTENTIAL"]
-    if method_profile.nonlocal_type:
+    if plan.method_profile.nonlocal_type:
         lines += ["      &VDW_POTENTIAL", "        POTENTIAL_TYPE NON_LOCAL", "        &NON_LOCAL",
-                  f"          TYPE {method_profile.nonlocal_type}",
-                  f"          KERNEL_FILE_NAME {cp2k_long_path(nonlocal_xc['kernel_file'])}"]
-        if method_profile.nonlocal_parameters:
-            lines.append("          PARAMETERS "+ " ".join(format(v, ".12g") for v in method_profile.nonlocal_parameters))
+                  f"          TYPE {plan.method_profile.nonlocal_type}",
+                  f"          KERNEL_FILE_NAME {cp2k_long_path(plan.nonlocal_xc['kernel_file'])}"]
+        if plan.method_profile.nonlocal_parameters:
+            lines.append("          PARAMETERS "+ " ".join(format(v, ".12g") for v in plan.method_profile.nonlocal_parameters))
         lines += ["        &END NON_LOCAL", "      &END VDW_POTENTIAL"]
     lines += ["    &END XC"]
     if s.kpoints != (1, 1, 1):
         lines += ["    &KPOINTS", "      SCHEME MONKHORST-PACK " + " ".join(map(str, s.kpoints)), "    &END KPOINTS"]
-    if density_enabled or s.hartree_potential or s.mo_cubes:
+    if plan.density_enabled or s.hartree_potential or s.mo_cubes:
         lines += ["    &PRINT"]
-        if density_enabled:
+        if plan.density_enabled:
             lines += ["      &E_DENSITY_CUBE ON",
-                      "        STRIDE " + " ".join(map(str, stride)),
+                      "        STRIDE " + " ".join(map(str, plan.stride)),
                       "        APPEND F", "        ADD_LAST NUMERIC", "        &EACH"]
-            lines += [f"          {key} {value}" for key, value in density_each.items()]
+            lines += [f"          {key} {value}" for key, value in plan.density_each.items()]
             lines += ["        &END EACH", "      &END E_DENSITY_CUBE"]
-        lines += extra_cube_lines(extra_cubes)
+        lines += extra_cube_lines(plan.extra_cubes)
         lines += ["    &END PRINT"]
     lines += ["  &END DFT", "  &SUBSYS", "    &CELL"]
-    lines += [f"      {axis}" + "".join(f" {v:14.8f}" for v in row) for axis, row in zip("ABC", cell)]
-    lines += [f"      PERIODIC {periodic}",
+    lines += [f"      {axis}" + "".join(f" {v:14.8f}" for v in row) for axis, row in zip("ABC", plan.cell)]
+    lines += [f"      PERIODIC {plan.periodic}",
               "    &END CELL", "    &COORD"]
     lines += [f"      {el:<8}" + "".join(f" {v:13.8f}" for v in row)
-              for el, row in zip(atom_labels, positions)]
+              for el, row in zip(plan.atom_labels, plan.positions)]
     lines += ["    &END COORD"]
-    for label, kind in kinds.items():
+    for label, kind in plan.kinds.items():
         el = kind.get('element', label)
         lines += [f"    &KIND {label}", f"      ELEMENT {el}", f"      BASIS_SET {kind['basis']}",
-                  *([f"      BASIS_SET AUX_FIT {kind['aux_fit']['basis']}"] if admm is not None else []),
+                  *([f"      BASIS_SET AUX_FIT {kind['aux_fit']['basis']}"] if plan.admm is not None else []),
                   f"      POTENTIAL {kind['potential']}",
-                  *(f"      {key} {value}" for key, value in (gapw['kind'] if gapw else {}).items())]
+                  *(f"      {key} {value}" for key, value in (plan.gapw['kind'] if plan.gapw else {}).items())]
         if kind.get('initial_magnetization') is not None:
             lines.append(f"      MAGNETIZATION {num(kind['initial_magnetization'])}")
         if el in u_by_element:
@@ -649,17 +875,21 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
                       f'        U_MINUS_J [eV] {num(energy)}', '      &END DFT_PLUS_U']
         lines.append('    &END KIND')
     lines += ["  &END SUBSYS"]
-    explicit_forces = hfx is not None and s.run_type == 'ENERGY_FORCE'
-    if explicit_forces:
+    if plan.explicit_forces:
         # FORCES defaults to HIGH, so GLOBAL PRINT_LEVEL LOW otherwise hides it.
         lines += ['  &PRINT', '    &FORCES ON', '      FILENAME __STD_OUT__',
                   '      FORCE_UNIT hartree/bohr', '    &END FORCES', '  &END PRINT']
     lines += ['&END FORCE_EVAL']
-    lines += motion_lines(s, fixed_atoms)
-    lines += vibration.input_lines(vib)
-    text = "\n".join(lines) + "\n"
-    effective = Structure(structure.symbols.copy(), positions, [row.copy() for row in cell],
-                          [axis in periodic for axis in "XYZ"], structure.source, structure.frame)
+    lines += motion_lines(s, plan.fixed_atoms)
+    lines += vibration.input_lines(plan.vib)
+    return "\n".join(lines) + "\n"
+
+
+def build_dft_manifest(plan: DFTInputPlan, text: str | None = None) -> dict:
+    """Assemble the schema 0.1.0 manifest from a validated DFT plan."""
+    if text is None:
+        text = render_dft_input(plan)
+    s = plan.settings
     from .menu_registry import MENU_LAYOUT_VERSION
     manifest = {"schema_version": SCHEMA_VERSION, "generator": {"name": "cp2kkit", "version": __version__,
                                                               "menu_layout_version": MENU_LAYOUT_VERSION},
@@ -669,45 +899,46 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
                                "terms_url": "http://sobereva.com/multiwfn/download.html",
                                "notice": "THIRD_PARTY_NOTICES.md"},
                 "settings": asdict(s),
-                'nonlocal_correlation': nonlocal_xc,
+                'nonlocal_correlation': copy.deepcopy(plan.nonlocal_xc),
                 'basis_selection': {'id': s.basis, 'number': basis_option(s.basis).number, 'registry_version': 1},
-                'basis_validation': {'status': 'data_checked' if data_checked else 'unverified_template',
-                                     'scope': 'selected-entry structure, aliases, nuclear charges and source bytes only' if all_electron
+                'basis_validation': {'status': 'data_checked' if plan.data_checked else 'unverified_template',
+                                     'scope': 'selected-entry structure, aliases, nuclear charges and source bytes only' if plan.all_electron
                                               else 'selected-entry structure, aliases, q and source bytes only',
                                      'runtime_validated': False, 'runnable_verified': False},
-                "effective_eps_scf": eps, "poisson_solver": solver,
-                "vibrational_analysis": vib,
-                "restart_template": {"filename": restart_filename, "scf_guess": "RESTART",
+                "effective_eps_scf": plan.eps_scf, "poisson_solver": plan.solver,
+                "poisson_solver_origin": plan.solver_origin,
+                "vibrational_analysis": copy.deepcopy(plan.vib),
+                "restart_template": {"filename": plan.restart_filename, "scf_guess": "RESTART",
                                      "enabled": False, "emitted": False, "filename_commented": False, "guess_commented": False,
                                      "naming_basis": "PROJECT and Gamma/non-Gamma default restart naming",
                                      "runtime_verified": False},
                 "wavefunction_output": {"restart_enabled": True, "restart_backup_copies": 0,
                                         "section": "FORCE_EVAL/DFT/SCF/PRINT/RESTART",
                                         "runtime_validated": False},
-                "force_output": {"explicit_print": explicit_forces,
-                                 "section": "FORCE_EVAL/PRINT/FORCES" if explicit_forces else None,
-                                 "destination": "__STD_OUT__" if explicit_forces else None,
-                                 "unit": "hartree/bohr" if explicit_forces else None,
+                "force_output": {"explicit_print": plan.explicit_forces,
+                                 "section": "FORCE_EVAL/PRINT/FORCES" if plan.explicit_forces else None,
+                                 "destination": "__STD_OUT__" if plan.explicit_forces else None,
+                                 "unit": "hartree/bohr" if plan.explicit_forces else None,
                                  "runtime_validated": False},
-                "motion_output": {"enabled": optimizing,
-                                  "trajectory_format": s.trajectory_format if optimizing else None,
-                                  "restart_backup_copies": 0 if optimizing else None,
-                                  "trust_radius_angstrom": s.trust_radius if optimizing and s.optimizer in {'BFGS', 'LBFGS'} else None},
-                "constraints": {"enabled": bool(fixed_atoms), "fixed_atoms": list(fixed_atoms),
+                "motion_output": {"enabled": plan.optimizing,
+                                  "trajectory_format": s.trajectory_format if plan.optimizing else None,
+                                  "restart_backup_copies": 0 if plan.optimizing else None,
+                                  "trust_radius_angstrom": s.trust_radius if plan.optimizing and s.optimizer in {'BFGS', 'LBFGS'} else None},
+                "constraints": {"enabled": bool(plan.fixed_atoms), "fixed_atoms": list(plan.fixed_atoms),
                                 "index_base": 1, "index_reference": "generated_structure atom order after source expansion/frame selection",
-                                "components_to_fix": "XYZ" if fixed_atoms else None,
-                                "coordinate_space": "fractional" if fixed_atoms else None,
-                                "keyword_reference": dict(CONSTRAINT_REFERENCE) if fixed_atoms else None,
+                                "components_to_fix": "XYZ" if plan.fixed_atoms else None,
+                                "coordinate_space": "fractional" if plan.fixed_atoms else None,
+                                "keyword_reference": dict(CONSTRAINT_REFERENCE) if plan.fixed_atoms else None,
                                 "runtime_validated": False},
-                "extra_cube_output": extra_cubes,
-                "density_output": {"enabled": bool(density_enabled),
-                                   "electron_density": bool(density_enabled),
-                                   "spin_density": bool(density_enabled and uks),
-                                   "stride": list(stride) if density_enabled else None,
-                                   "each": density_each if density_enabled else None,
-                                   "add_last": "NUMERIC" if density_enabled else None,
+                "extra_cube_output": copy.deepcopy(plan.extra_cubes),
+                "density_output": {"enabled": bool(plan.density_enabled),
+                                   "electron_density": bool(plan.density_enabled),
+                                   "spin_density": bool(plan.density_enabled and plan.uks),
+                                   "stride": list(plan.stride) if plan.density_enabled else None,
+                                   "each": dict(plan.density_each) if plan.density_enabled else None,
+                                   "add_last": "NUMERIC" if plan.density_enabled else None,
                                    "append": False, "filename_override": None,
-                                   "density_meaning": None if all_electron else "GPW pseudopotential valence electron density",
+                                   "density_meaning": None if plan.all_electron else "GPW pseudopotential valence electron density",
                                    "spin_convention": "alpha minus beta", "spatial_unit": "bohr",
                                    "scalar_unit": "e/bohr^3", "stride_unit": "grid index increment",
                                    "reference_version": "CP2K " + s.cp2k_version, "syntax_reference_checked": True,
@@ -720,82 +951,193 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
                 "units": {"coordinates": "angstrom", "cell": "angstrom", "vacuum": "angstrom",
                           "cutoff": "Ry", "rel_cutoff": "Ry", "trust_radius": "angstrom", "smearing": "K", "pressure": "bar",
                           "max_dr": "bohr", "rms_dr": "bohr", "max_force": "hartree/bohr", "rms_force": "hartree/bohr"},
-                "valence_electron_count": None if all_electron else electrons,
-                'explicit_electron_count': electrons,
-                'electron_count_model': 'all_electron' if all_electron else 'pseudopotential_valence',
-                "kinds": kinds, "data_sources": data_sources,
-                "emitted_data_files": {"basis": emitted_basis_files, "potential": emitted_potential,
-                                       "dispersion": files['dispersion'] if s.dispersion != 'none' else None,
-                                       "xc_kernel": nonlocal_xc['kernel_file']},
-                "source_structure": structure.to_dict(), "generated_structure": effective.to_dict(),
-                "coordinates_translated": translated, "warnings": warnings,
+                "valence_electron_count": None if plan.all_electron else plan.electrons,
+                'explicit_electron_count': plan.electrons,
+                'electron_count_model': 'all_electron' if plan.all_electron else 'pseudopotential_valence',
+                "kinds": copy.deepcopy(plan.kinds), "data_sources": copy.deepcopy(plan.data_sources),
+                "emitted_data_files": {"basis": list(plan.emitted_basis_files), "potential": plan.emitted_potential,
+                                       "dispersion": plan.files['dispersion'] if s.dispersion != 'none' else None,
+                                       "xc_kernel": plan.nonlocal_xc['kernel_file']},
+                "source_structure": plan.structure.to_dict(), "generated_structure": plan.effective_structure.to_dict(),
+                "coordinates_translated": plan.translated, "warnings": list(plan.warnings),
                 "input_text": text, "input_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    mp = plan.method_profile
     manifest['method_profile'] = {
-        'functional': s.functional, 'qs_method': qs_method, 'gapw': gapw,
-        'family': method_profile.family, 'xc_components': list(method_profile.components),
-        'native_shortcut': None if method_profile.components or method_profile.parametrization or method_profile.xc_parameters else (method_profile.native or s.functional),
-        'pbe_parametrization': method_profile.parametrization,
-        'exact_exchange_fraction': method_profile.exact_exchange_fraction, 'kinetic_energy_density': method_profile.kinetic_energy_density,
-        'generator_scope': 'GPW Gamma ENERGY/ENERGY_FORCE/GEO_OPT without +U' if method_profile.restricted else 'existing GPW/GAPW and task restrictions',
-        'ot_algorithm': (ot_algorithm or 'STRICT') if s.scf == 'ot' else None, 'ngrids': ngrids,
-        'ngrids_selection': 'whole-system workflow lock' if _common_ngrids is not None else 'effective orbital basis policy',
-        'xc_backend': ('Libxc' if method_profile.components else 'CP2K-native + Libxc') if method_profile.libxc else 'CP2K-native',
-        'libxc_required': method_profile.libxc, 'libxc_user_asserted': s.libxc_available,
-        'build_verified': False, 'dispersion_reference': (method_profile.dispersion_reference or s.functional) if s.dispersion != 'none' else None,
-        'basis_files': basis_files, 'potential_file': files['potential'],
-        'catalog_reference_version': None if all_electron else '2026.2',
-        'catalog_sources': [dict(source) for source in (AE_SOURCES if all_electron else CATALOG_SOURCES)], 'runtime_validated': False,
-        'potential_approximations': [el for el, r in element_records.items() if r['potential_approximation']]}
-    if hfx:
-        manifest['method_profile']['hfx'] = hfx
+        'functional': s.functional, 'qs_method': plan.qs_method, 'gapw': copy.deepcopy(plan.gapw),
+        'family': mp.family, 'xc_components': list(mp.components),
+        'native_shortcut': None if mp.components or mp.parametrization or mp.xc_parameters else (mp.native or s.functional),
+        'pbe_parametrization': mp.parametrization,
+        'exact_exchange_fraction': mp.exact_exchange_fraction, 'kinetic_energy_density': mp.kinetic_energy_density,
+        'generator_scope': 'GPW Gamma ENERGY/ENERGY_FORCE/GEO_OPT without +U' if mp.restricted else 'existing GPW/GAPW and task restrictions',
+        'ot_algorithm': (plan.ot_algorithm or 'STRICT') if s.scf == 'ot' else None, 'ngrids': plan.ngrids,
+        'ngrids_selection': 'whole-system workflow lock' if plan.common_ngrids_locked else 'effective orbital basis policy',
+        'xc_backend': ('Libxc' if mp.components else 'CP2K-native + Libxc') if mp.libxc else 'CP2K-native',
+        'libxc_required': mp.libxc, 'libxc_user_asserted': s.libxc_available,
+        'build_verified': False, 'dispersion_reference': (mp.dispersion_reference or s.functional) if s.dispersion != 'none' else None,
+        'basis_files': list(plan.basis_files), 'potential_file': plan.files['potential'],
+        'catalog_reference_version': None if plan.all_electron else '2026.2',
+        'catalog_sources': [dict(source) for source in (AE_SOURCES if plan.all_electron else CATALOG_SOURCES)], 'runtime_validated': False,
+        'potential_approximations': [el for el, r in plan.element_records.items() if r['potential_approximation']]}
+    if plan.hfx:
+        manifest['method_profile']['hfx'] = copy.deepcopy(plan.hfx)
         manifest['method_profile']['hybrid_acceleration_capabilities'] = acceleration_capabilities()
         manifest['method_profile']['xc_parameters'] = [
             {'component': component, 'parameters': dict(parameters)}
-            for component, parameters in method_profile.xc_parameters]
+            for component, parameters in mp.xc_parameters]
         manifest['method_profile']['generator_scope'] = (
             manifest['method_profile']['hybrid_acceleration_capabilities']['ri_hfx_admm_scope']
             if s.admm and s.ri_hfx else
             manifest['method_profile']['hybrid_acceleration_capabilities']['admms_scope']
             if s.admm_variant == 'ADMMS' else
             'GPW classic MOLOPT/UCL Gamma NONE/XYZ ENERGY/ENERGY_FORCE/GEO_OPT without +U or smearing')
-        manifest['emitted_data_files']['hfx_truncated_gamma'] = hfx['truncated_gamma_file']
-    if admm is not None:
-        manifest['method_profile']['admm'] = admm
-    if hubbard or magnetism is not None:
+        manifest['emitted_data_files']['hfx_truncated_gamma'] = plan.hfx['truncated_gamma_file']
+    if plan.admm is not None:
+        manifest['method_profile']['admm'] = copy.deepcopy(plan.admm)
+    if plan.hubbard or plan.magnetism is not None:
         manifest['electronic_extensions'] = {
-            'uks': uks, 'atom_kinds': atom_labels, 'atom_index_base': 1,
+            'uks': plan.uks, 'atom_kinds': list(plan.atom_labels), 'atom_index_base': 1,
             'initial_magnetization_convention': 'alpha minus beta electron number; initial guess only',
-            'dft_plus_u_unit': 'eV', 'plus_u_method': 'MULLIKEN' if hubbard else None,
+            'dft_plus_u_unit': 'eV', 'plus_u_method': 'MULLIKEN' if plan.hubbard else None,
             'keyword_reference_version': '2026.2', 'runtime_validated': False,
             'references': [
                 'https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/SUBSYS/KIND/DFT_PLUS_U.html',
                 'https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/SUBSYS/KIND.html',
                 'https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT.html']}
-    return text, manifest
+    return manifest
 
 
-def write_input(structure, settings, output):
-    """Stage before publication; only regular .inp targets may be replaced.
-
-    No source/data file, symlink or non-.inp existing output is replaceable.
-    Optional JSON keeps exclusive creation. A pre-publication failure leaves
-    the old input intact; normal staging failures clean only our own files.
-    """
+def prepare_input(structure: Structure, settings: InputSettings, *, _common_ngrids=None,
+                  _portable_data_names: bool = False):
+    """Validate and resolve a read-only input plan without rendering text or writing files."""
+    from .xtb import METHODS, prepare_xtb
+    vibration.validate_request(settings)
+    validate_cube_requests(settings)
+    if settings.method not in METHODS:
+        raise KitError(f'Unsupported method: {settings.method}')
+    if settings.method != 'DFT':
+        return prepare_xtb(structure, settings, _portable_data_names=_portable_data_names)
+    if type(settings.density_difference) is not bool:
+        raise KitError("density_difference must be Boolean")
     if settings.density_difference:
-        from .density_workflow import write_difference
-        return write_difference(structure, settings, output)
-    text, manifest = generate_input(structure, settings)
+        from .density_workflow import prepare_difference
+        return prepare_difference(structure, settings, _portable_data_names=_portable_data_names)
+    return prepare_dft_input(structure, settings, _common_ngrids=_common_ngrids,
+                             _portable_data_names=_portable_data_names)
+
+
+def render_input(plan) -> str:
+    """Deterministically render a validated plan to primary CP2K input text."""
+    if isinstance(plan, DFTInputPlan):
+        return render_dft_input(plan)
+    from .xtb import XTBInputPlan, render_xtb
+    if isinstance(plan, XTBInputPlan):
+        return render_xtb(plan)
+    from .density_workflow import DensityDifferencePlan, render_difference
+    if isinstance(plan, DensityDifferencePlan):
+        return render_difference(plan)
+    raise KitError(f'Unsupported input plan: {type(plan).__name__}')
+
+
+def build_manifest(plan, text: str | None = None) -> dict:
+    """Assemble the schema 0.1.0 manifest from a validated plan."""
+    if isinstance(plan, DFTInputPlan):
+        return build_dft_manifest(plan, text)
+    from .xtb import XTBInputPlan, build_xtb_manifest
+    if isinstance(plan, XTBInputPlan):
+        return build_xtb_manifest(plan, text)
+    from .density_workflow import DensityDifferencePlan, build_difference_manifest
+    if isinstance(plan, DensityDifferencePlan):
+        return build_difference_manifest(plan, text)
+    raise KitError(f'Unsupported input plan: {type(plan).__name__}')
+
+
+def protected_source_paths(plan) -> tuple[str, ...]:
+    """Return deduplicated protected source and data paths referenced by a plan."""
+    from .density_workflow import DensityDifferencePlan
+    if isinstance(plan, DensityDifferencePlan):
+        subplans = (plan.whole, plan.fragment_a, plan.fragment_b)
+    else:
+        subplans = (plan,)
+    paths = []
+    seen = set()
+    for subplan in subplans:
+        sources = (subplan.structure.source, *subplan.data_sources.values())
+        for source in sources:
+            if isinstance(source, dict) and source.get('path'):
+                raw = source['path']
+                if raw not in seen:
+                    seen.add(raw)
+                    paths.append(raw)
+    return tuple(paths)
+
+
+def plan_output_files(plan, output, *, text: str | None = None, manifest: dict | None = None,
+                      recorded_output_paths=None):
+    """Build deterministic planned output files for a validated plan without touching disk."""
+    from .density_workflow import DensityDifferencePlan, plan_difference_outputs
+    if isinstance(plan, DensityDifferencePlan):
+        return plan_difference_outputs(plan, output, manifest=manifest,
+                                       recorded_output_paths=recorded_output_paths)
     output = Path(output)
-    sidecar = Path(str(output)+".json") if settings.write_json else None
+    if text is None:
+        text = render_input(plan)
+    if manifest is None:
+        manifest = build_manifest(plan, text)
+    entries = [(output, 'cp2k_input', text)]
+    if plan.settings.write_json:
+        entries.append((Path(str(output) + '.json'), 'manifest_json', json_text(manifest)))
+    planned = tuple(
+        PlannedOutputFile(
+            path=path,
+            kind=kind,
+            content=content,
+            sha256=hashlib.sha256(content.encode('utf-8')).hexdigest(),
+            size_bytes=len(content.encode('utf-8')),
+        )
+        for path, kind, content in entries
+    )
+    return planned, manifest
+
+
+def generate_input(structure: Structure, settings: InputSettings, *, _common_ngrids=None):
+    """Return complete input/manifest; optional workflow includes fragment manifests."""
+    from .xtb import METHODS
+    vibration.validate_request(settings)
+    validate_cube_requests(settings)
+    if settings.method not in METHODS:
+        raise KitError(f'Unsupported method: {settings.method}')
+    if settings.method == 'DFT':
+        if type(settings.density_difference) is not bool:
+            raise KitError("density_difference must be Boolean")
+        if settings.density_difference:
+            from .density_workflow import generate_difference
+            return generate_difference(structure, settings)
+    plan = prepare_input(structure, settings, _common_ngrids=_common_ngrids)
+    text = render_input(plan)
+    return text, build_manifest(plan, text)
+
+
+_DEFAULT_GENERATE_INPUT = generate_input
+
+
+def publish_input(plan, output, *, text: str | None = None, manifest: dict | None = None):
+    """Stage and publish a validated plan using cp2kkit's protected writer policy."""
+    from .density_workflow import DensityDifferencePlan, publish_difference
+    if isinstance(plan, DensityDifferencePlan):
+        return publish_difference(plan, output, manifest=manifest)
+    if text is None:
+        text = render_input(plan)
+    output = Path(output)
+    sidecar = Path(str(output)+".json") if plan.settings.write_json else None
+    if sidecar is not None and manifest is None:
+        manifest = build_manifest(plan, text)
     if output.is_symlink():
         raise OutputExists(f'Refusing to overwrite a symbolic link: {output}')
-    sources = [structure.source, *manifest['data_sources'].values()]
-    for source in sources:
-        if isinstance(source, dict) and source.get('path'):
-            path = Path(source['path'])
-            if (output.resolve() == path.resolve()
-                    or output.exists() and path.exists() and output.samefile(path)):
-                raise KitError(f'Refusing to replace a source/data file: {output}')
+    for raw_path in protected_source_paths(plan):
+        path = Path(raw_path)
+        if (output.resolve() == path.resolve()
+                or output.exists() and path.exists() and output.samefile(path)):
+            raise KitError(f'Refusing to replace a source/data file: {output}')
 
     def replaceable():
         if not os.path.lexists(output):
@@ -806,7 +1148,7 @@ def write_input(structure, settings, output):
         return True
 
     replaceable()
-    warnings = list(manifest['warnings'])
+    warnings = list(manifest['warnings'] if manifest is not None else plan.warnings)
     if sidecar is None and os.path.lexists(Path(str(output)+'.json')):
         warnings.append('Existing JSON sidecar was not updated or deleted; it may describe an earlier input.')
     temporary = None
@@ -841,3 +1183,19 @@ def write_input(structure, settings, output):
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     return output, sidecar, warnings
+
+
+def write_input(structure, settings, output):
+    """Stage before publication; only regular .inp targets may be replaced.
+
+    No source/data file, symlink or non-.inp existing output is replaceable.
+    Optional JSON keeps exclusive creation. A pre-publication failure leaves
+    the old input intact; normal staging failures clean only our own files.
+    """
+    if settings.density_difference:
+        from .density_workflow import write_difference
+        return write_difference(structure, settings, output)
+    plan = prepare_input(structure, settings)
+    text = render_input(plan)
+    manifest = build_manifest(plan, text) if plan.settings.write_json else None
+    return publish_input(plan, output, text=text, manifest=manifest)

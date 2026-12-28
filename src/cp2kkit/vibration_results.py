@@ -347,20 +347,18 @@ def _read_reference(report, lines, start, stop, evidence):
                            ', '.join(str(item.line) for item in records))
 
 
-def parse_vibration(path: str | Path, *, segment: int | None = None, block: int | None = None,
-                    zero_threshold_cm_1: float = 0.0) -> VibrationReport:
-    """Select one molecular-format frequency block from an explicit CP2K output file."""
+def parse_vibration_text(text: str, source: dict, *, segment: int | None = None, block: int | None = None,
+                         zero_threshold_cm_1: float = 0.0) -> VibrationReport:
+    """Select one frequency block from pre-decoded CP2K output text and provenance."""
     threshold = _threshold(zero_threshold_cm_1)
     for name, value in (('segment', segment), ('block', block)):
         if value is not None and (type(value) is not int or value < 1):
             raise KitError(f'{name.capitalize()} selector must be a positive integer')
-    if not Path(path).is_file():
-        raise KitError(f'Expected an existing CP2K output file: {path}')
-    text, source = read_text(path)
     lines = text.splitlines()
+    source_path = source['path']
 
     def evidence(i: int) -> Evidence:
-        return Evidence(source['path'], i + 1, lines[i])
+        return Evidence(source_path, i + 1, lines[i])
 
     candidates = []
     for s, (begin, end, end_marker) in enumerate(_segments(lines), 1):
@@ -369,7 +367,7 @@ def parse_vibration(path: str | Path, *, segment: int | None = None, block: int 
             count_window = headings[b - 2] + 1 if b > 1 else begin
             candidates.append((s, b, begin, start, stop, end_marker, count_window))
     if not candidates:
-        raise ParseError(f'No supported CP2K Cartesian normal-mode heading: {path}')
+        raise ParseError(f'No supported CP2K Cartesian normal-mode heading: {source_path}')
     selected = [item for item in candidates if (segment is None or segment == item[0])
                 and (block is None or block == item[1])]
     if not selected:
@@ -441,6 +439,19 @@ def parse_vibration(path: str | Path, *, segment: int | None = None, block: int 
     if summaries['not_converged']:
         report.warnings.append('SCF nonconvergence text observed; summaries are not assigned to modes or replicas')
     return report
+
+
+def parse_vibration(path: str | Path, *, segment: int | None = None, block: int | None = None,
+                    zero_threshold_cm_1: float = 0.0) -> VibrationReport:
+    """Select one molecular-format frequency block from an explicit CP2K output file."""
+    threshold = _threshold(zero_threshold_cm_1)
+    for name, value in (('segment', segment), ('block', block)):
+        if value is not None and (type(value) is not int or value < 1):
+            raise KitError(f'{name.capitalize()} selector must be a positive integer')
+    if not Path(path).is_file():
+        raise KitError(f'Expected an existing CP2K output file: {path}')
+    text, source = read_text(path)
+    return parse_vibration_text(text, source, segment=segment, block=block, zero_threshold_cm_1=threshold)
 
 
 def write_vibration(stream: TextIO, report: VibrationReport, fmt: str = 'json') -> None:

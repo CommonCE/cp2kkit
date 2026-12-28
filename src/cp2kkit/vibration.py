@@ -148,6 +148,8 @@ def resolve(settings, *, periodic, all_electron, elements, cell, positions, fixe
         if len(positions) < 2:
             raise KitError('Molecular VIBRATIONAL_ANALYSIS requires at least two atoms; '
                            'an isolated single atom has no internal vibrational modes')
+        if settings.poisson_solver not in (None, 'MT'):
+            raise KitError('Molecular VIBRATIONAL_ANALYSIS currently requires POISSON_SOLVER MT (or auto); no solver is changed')
         return {
             'scope': 'molecular',
             'algorithm': 'central_finite_difference_of_forces',
@@ -156,7 +158,8 @@ def resolve(settings, *, periodic, all_electron, elements, cell, positions, fixe
             'eps_scf': settings.eps_scf if settings.eps_scf is not None else DEFAULT_EPS_SCF,
             'eps_scf_origin': 'task_preset' if settings.eps_scf is None else 'user_explicit',
             'qs_eps_default': EPS_DEFAULT, 'qs_eps_default_origin': 'task_preset',
-            'poisson_solver': 'MT', 'poisson_solver_origin': 'task_preset',
+            'poisson_solver': 'MT',
+            'poisson_solver_origin': 'user_explicit' if settings.poisson_solver == 'MT' else 'task_preset',
             'mt_box': mt_box(cell, positions, dx),
             'nproc_rep': 1, 'nproc_rep_origin': 'native_default_explicit',
             'fully_periodic': False, 'fully_periodic_origin': 'native_default_explicit',
@@ -179,6 +182,8 @@ def resolve(settings, *, periodic, all_electron, elements, cell, positions, fixe
     active_atoms = [i for i in range(1, len(positions) + 1) if i not in fixed_set]
     _check_dx_resolvable([positions[i - 1] for i in active_atoms], dx)
     periodic_sources = {path: digest for path, digest in sources.items() if path != 'pw/mt_util.F'}
+    if settings.poisson_solver not in (None, 'PERIODIC'):
+        raise KitError('Periodic VIBRATIONAL_ANALYSIS currently requires POISSON_SOLVER PERIODIC (or auto); no solver is changed')
     return {
         'scope': 'periodic_partial_hessian',
         'algorithm': 'central_finite_difference_of_forces',
@@ -187,7 +192,8 @@ def resolve(settings, *, periodic, all_electron, elements, cell, positions, fixe
         'eps_scf': settings.eps_scf if settings.eps_scf is not None else DEFAULT_EPS_SCF,
         'eps_scf_origin': 'task_preset' if settings.eps_scf is None else 'user_explicit',
         'qs_eps_default': EPS_DEFAULT, 'qs_eps_default_origin': 'task_preset',
-        'poisson_solver': 'PERIODIC', 'poisson_solver_origin': 'task_preset',
+        'poisson_solver': 'PERIODIC',
+        'poisson_solver_origin': 'user_explicit' if settings.poisson_solver == 'PERIODIC' else 'task_preset',
         'mt_box': None,
         'nproc_rep': 1, 'nproc_rep_origin': 'native_default_explicit',
         'fully_periodic': True, 'fully_periodic_origin': 'task_preset',

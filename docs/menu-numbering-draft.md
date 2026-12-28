@@ -310,7 +310,7 @@ Owns system composition, spatial representation, data sources, and named regions
 | 211 | Periodicity | Existing |
 | 212 | Vacuum padding for automatic isolated boxes | Existing |
 | 213 | Translation/centering/placement policy | Planned explicit control; current automatic behavior is limited |
-| 214 | Electrostatic boundary / Poisson scheme | Planned explicit control; current scheme is derived |
+| 214 | Electrostatic boundary / Poisson scheme | Existing (`--poisson-solver`: auto or explicit `PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`; validated against periodicity and cell shape) |
 | 220 | Global orbital basis | Existing; separate immutable basis-number namespace |
 | 221 | Element basis overrides | Existing |
 | 223 | Auxiliary basis selection | Implemented 0.3.4: independent AUX_FIT numbers 200-203 / stable admm-dz, admm-dzp, admm-tzp, admm-tz2p IDs; f edits explicit auxiliary sources; shown only with ADMM |

@@ -50,9 +50,8 @@ def check_cell(cell):
         raise ParseError("Singular or invalid cell")
 
 
-def read_xyz_frames(path) -> list[tuple[Structure, str]]:
-    """Read validated structures with their original comment lines and frame provenance."""
-    text, source = read_text(path)
+def read_xyz_frames_text(text, source) -> list[tuple[Structure, str]]:
+    """Read validated structures from pre-decoded UTF-8 text and provenance."""
     lines = text.splitlines()
     frames = []
     i = 0
@@ -110,6 +109,19 @@ def read_xyz_frames(path) -> list[tuple[Structure, str]]:
     return frames
 
 
+def read_xyz_frames(path) -> list[tuple[Structure, str]]:
+    """Read validated structures with their original comment lines and frame provenance."""
+    text, source = read_text(path)
+    return read_xyz_frames_text(text, source)
+
+
+def read_xyz_text(text, source, frame=-1):
+    frames = read_xyz_frames_text(text, source)
+    if not -len(frames) <= frame < len(frames):
+        raise ParseError(f"Frame {frame} out of range ({len(frames)} frames)")
+    return frames[frame][0]
+
+
 def read_xyz(path, frame=-1):
     frames = read_xyz_frames(path)
     if not -len(frames) <= frame < len(frames):
@@ -127,10 +139,9 @@ def length_values(tokens, default="angstrom"):
     return [v*factor for v in floats(tokens)]
 
 
-def read_restart(path):
-    text, source = read_text(path)
+def read_restart_text(text, source):
     stack = []
-    coord_rows, cell_rows, kind_rows = [], [], []
+    coord_rows, cell_rows, kind_rows, topology_rows = [], [], [], []
     subsystems = 0
     for line_no, raw in enumerate(text.splitlines(), 1):
         line = re.split(r"[!#]", raw, maxsplit=1)[0].strip()
@@ -166,6 +177,8 @@ def read_restart(path):
                 cell_rows.append((line_no, fields))
             elif section == "KIND":
                 kind_rows.append((stack[-1][1], fields))
+            elif section == "TOPOLOGY":
+                topology_rows.append((line_no, fields))
     if stack:
         raise ParseError("Truncated restart: unclosed section")
     if subsystems != 1 or not coord_rows:
@@ -197,8 +210,28 @@ def read_restart(path):
                 raise ParseError("Invalid cell angles")
         elif key == "PERIODIC" and len(args) == 1:
             periodic = args[0].upper()
+        elif key == "MULTIPLE_UNIT_CELL":
+            if len(args) != 3:
+                raise ParseError(f"MULTIPLE_UNIT_CELL requires three integers at line {line_no}")
+            try:
+                reps = tuple(int(v) for v in args)
+            except ValueError as exc:
+                raise ParseError(f"Invalid MULTIPLE_UNIT_CELL at line {line_no}") from exc
+            if reps != (1, 1, 1):
+                raise ParseError(f"Unsupported non-identity MULTIPLE_UNIT_CELL at line {line_no}: {' '.join(args)}")
         else:
             raise ParseError(f"Unsupported CELL keyword at line {line_no}: {key}")
+    for line_no, fields in topology_rows:
+        if fields[0].upper() == "MULTIPLE_UNIT_CELL":
+            args = fields[1:]
+            if len(args) != 3:
+                raise ParseError(f"MULTIPLE_UNIT_CELL requires three integers at line {line_no}")
+            try:
+                reps = tuple(int(v) for v in args)
+            except ValueError as exc:
+                raise ParseError(f"Invalid MULTIPLE_UNIT_CELL at line {line_no}") from exc
+            if reps != (1, 1, 1):
+                raise ParseError(f"Unsupported non-identity MULTIPLE_UNIT_CELL at line {line_no}: {' '.join(args)}")
     if cell and (set(cell) != {"A", "B", "C"} or abc is not None or angles != [90.0]*3):
         raise ParseError("Ambiguous/incomplete CELL specification")
     lattice = [cell[k] for k in ("A", "B", "C")] if cell else None
@@ -252,6 +285,11 @@ def read_restart(path):
     return Structure([a[0] for a in atoms], positions, lattice, pbc, source)
 
 
+def read_restart(path):
+    text, source = read_text(path)
+    return read_restart_text(text, source)
+
+
 # Format aliases are shared by reader dispatch and interactive file discovery.
 STRUCTURE_FORMATS = {'.xyz': 'xyz', '.extxyz': 'xyz', '.restart': 'restart',
                      '.gjf': 'gjf', '.com': 'gjf', '.cif': 'cif',
@@ -268,6 +306,20 @@ def structure_format(path):
 
 def is_structure_path(path):
     return structure_format(path) is not None
+
+
+def read_structure_text(text, source, fmt, frame=-1):
+    """Parse a pre-decoded structure snapshot using an already-recognized format key."""
+    if fmt == 'xyz':
+        return read_xyz_text(text, source, frame)
+    from .structure_formats import read_cif_text, read_gjf_text, read_poscar_text
+    readers = {'restart': read_restart_text, 'gjf': read_gjf_text, 'cif': read_cif_text, 'poscar': read_poscar_text}
+    if fmt in readers:
+        if frame != -1:
+            raise ParseError("--frame applies only to XYZ trajectories")
+        return readers[fmt](text, source)
+    supported = ', '.join((*STRUCTURE_FORMATS, *STRUCTURE_NAMES))
+    raise ParseError(f"Supported structures: {supported}")
 
 
 def read_structure(path, frame=-1):

@@ -1,4 +1,4 @@
-# cp2kkit v0.5.4 architecture
+# cp2kkit v0.6.0 architecture
 
 ## Design principles
 
@@ -90,19 +90,28 @@ CLI operations remain non-interactive by default; missing viewer binaries raise
 `MissingDependency` (exit code 6). The viewer opens all inputs read-only and
 never parses CP2K `.out` files or runs calculations.
 
-## Optional read-only local MCP adapter (0.5.4)
+## Optional local MCP adapter (AGENT-1 in 0.5.4, AGENT-2 in 0.6.0)
 
 `agent_workspace.py`, `agent.py`, `_agent_worker.py`, and `mcp_server.py`
-provide the optional AGENT-1 local stdio MCP surface without adding runtime
-dependencies to the core or changing existing CLI/TUI/exchange contracts.
-Core modules (`io.py`, `discovery.py`, `parser.py`, `quality.py`) never import
-Agent or MCP modules; instead, `io.decode_utf8_with_provenance`,
-`discovery.classify_output_text`, and `parser.parse_output_text` allow the
-workspace boundary to read verified bytes once via Linux `dir_fd` + `O_NOFOLLOW`
-and pass decoded snapshots with workspace-relative provenance into shared domain
+provide the optional local stdio MCP surface (`tool-contract 1.1.0`) without
+adding runtime dependencies to the core or changing existing CLI/TUI/exchange
+contracts. Core modules (`io.py`, `discovery.py`, `parser.py`, `quality.py`,
+`structure.py`, `structure_formats.py`, `vibration_results.py`, `cube.py`,
+`inputgen.py`, `xtb.py`, `density_workflow.py`) never import Agent or MCP
+modules; instead, shared text/stream helpers (`io.decode_utf8_with_provenance`,
+`discovery.classify_output_text`, `parser.parse_output_text`,
+`structure.read_structure_text`, `vibration_results.parse_vibration_text`,
+`cube.CubeReader(..., stream=...)`) and the ARC-3 generator pipeline
+(`prepare_input`, `render_input`, `build_manifest`, `plan_output_files`) let
+the workspace boundary read verified bytes once via Linux `dir_fd` +
+`O_NOFOLLOW` and pass decoded snapshots or bounded streams into shared domain
 logic. `mcp_server.py` lazily imports `mcp` (`mcp>=2.3.0,<3`, exit `6` when
-absent), isolates stdio descriptors with strict UTF-8 and frame-size guards,
-and runs each tool call in a single-flight isolated worker subprocess
+absent), stays strictly read-only by default (advertising 7 read-only tools and
+requiring explicit `--allow-publish` to advertise/enable exclusive new-file
+publication via `cp2kkit_publish_input`), supports an optional operator-pinned
+read-only `--cp2k-data-dir` (emitting portable runtime filenames and scrubbing
+host paths), isolates stdio descriptors with strict UTF-8 and frame-size
+guards, and runs each tool call in a single-flight isolated worker subprocess
 (`_agent_worker.py`) that is terminated and reaped on timeout, cancellation, or
 EOF. See the [Agent MCP contract](agent-mcp-contract.md).
 
@@ -303,8 +312,20 @@ Do not guess labels, drop damaged final frames, or expand CP2K preprocessing.
 ## Input-generation pipeline
 
 ```text
-structures -> Structure + InputSettings -> validation -> CP2K text/manifest -> new input/JSON
+structures -> Structure + InputSettings -> prepare_input (read-only plan)
+           -> render_input (deterministic text) -> build_manifest (schema 0.1.0)
+           -> plan_output_files / publish_input -> new input/JSON
 ```
+
+Since `0.6.0` (**ARC-3**), `inputgen.py`, `xtb.py`, and `density_workflow.py`
+separate validation and data resolution (`prepare_input` returning frozen
+`DFTInputPlan`, `XTBInputPlan`, or `DensityDifferencePlan`) from deterministic
+text rendering (`render_input`), schema `0.1.0` manifest assembly
+(`build_manifest`), and protected publication (`plan_output_files`,
+`protected_source_paths`, `publish_input`). Draft validation (`input_editor.py`)
+and Agent preview/publication (`agent.py`) share this same pipeline without
+constructing full input text merely to validate, while `generate_input` and
+`write_input` retain their exact public signatures and byte-identical outputs.
 
 functional_registry defines the 15 non-hybrid profiles plus six hybrid profiles, aliases, exact XC
 components/native shortcuts, build/dispersion requirements and intrinsic nonlocal
@@ -376,7 +397,6 @@ HF/MEMORY is omitted
 under RI and effective direct-only resources are null; nondefault retained
 hf_memory is rejected. Hybrid manifests include a generator-policy capability
 matrix, not executable/build detection. All interfaces share these checks.
-This is not the deferred ARC-3 prepared-state/render/manifest separation.
 
 Do not inherit original electronic settings. Unknown PBC, electron/spin conflicts,
 and unsupported combinations are rejected. Element presets explicitly match
