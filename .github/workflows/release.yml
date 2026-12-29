@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+
+permissions:
+  contents: write
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches package version and extract release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          PYTHONPATH=src python - <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+          from cp2kkit import __version__
+
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              sys.exit(f"Tag {tag!r} must match vA.B.C")
+          expected = f"v{__version__}"
+          if tag != expected:
+              sys.exit(f"Tag {tag!r} does not match package version {expected!r}")
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## {re.escape(__version__)}\s*\n(.*?)(?=^## \d+\.\d+\.\d+\s*$|\Z)",
+              re.M | re.S,
+          )
+          match = pattern.search(changelog)
+          if not match or not match.group(1).strip():
+              sys.exit(f"Missing CHANGELOG.md section for {__version__}")
+
+          notes = (
+              f"## Changes in {__version__}\n\n"
+              f"{match.group(1).strip()}\n\n"
+              "## Assets and verification\n\n"
+              f"- Pure Python `>=3.10` standard-library core (`dependencies: []`); exchange schema `0.1.0`.\n"
+              f"- Verified offline with `scripts/check_packaging.py --run-sdist-tests --installer pip`.\n"
+              f"- See `CHANGELOG.md` for full history and `THIRD_PARTY_NOTICES.md` for third-party provenance and terms.\n"
+          )
+          out_path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          out_path.write_text(notes, encoding="utf-8")
+          print(f"Prepared release notes for {tag} ({len(notes)} bytes)")
+          PY
+
+      - name: Verify packaging, sdist tests, and clean-venv wheel smoke
+        run: |
+          python -m pip install --upgrade "setuptools>=77"
+          python scripts/check_packaging.py --run-sdist-tests --installer pip
+
+      - name: Build release sdist, wheel, and SHA-256 checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import setuptools.build_meta as build_meta
+
+          version = os.environ["TAG"].removeprefix("v")
+          dist = Path("dist")
+          dist.mkdir(exist_ok=True)
+          sdist = build_meta.build_sdist(str(dist))
+          wheel = build_meta.build_wheel(str(dist))
+          expected_sdist = f"cp2kkit-{version}.tar.gz"
+          expected_wheel = f"cp2kkit-{version}-py3-none-any.whl"
+          assert sdist == expected_sdist, (sdist, expected_sdist)
+          assert wheel == expected_wheel, (wheel, expected_wheel)
+          print(f"Built {sdist} and {wheel}")
+          PY
+          (cd dist && sha256sum cp2kkit-*.tar.gz cp2kkit-*.whl > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          gh release create "$TAG" \
+            "dist/cp2kkit-${VERSION}.tar.gz" \
+            "dist/cp2kkit-${VERSION}-py3-none-any.whl" \
+            "dist/SHA256SUMS.txt" \
+            --title "cp2kkit ${VERSION}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" \
+            --latest
