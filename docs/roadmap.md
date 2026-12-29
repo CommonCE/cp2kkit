@@ -1,6 +1,6 @@
 # Development status and next steps
 
-Current software: **0.6.0**; schema: **0.1.0**.
+Current software: **0.6.1**; schema: **0.1.0**.
 
 The [README](../README.md) is the workflow guide; the [contracts](contracts.md)
 are the reference for public interfaces. This roadmap distinguishes shipped
@@ -16,175 +16,105 @@ Historical checks are not current totals or general CP2K certification.
 | Discovery, output and quality | Deterministic selection; segmented observations; conservative electronic and geometry quality; JSON/CSV with units and evidence | Broader CP2K version/run-type and failure-format matrix; no inference of process success |
 | Plots and trajectory matching | Energy, SCF iteration counts and optimization criteria; explicit output-step/XYZ frame association | No automatic final-frame selection; more native optimization/restart examples needed |
 | Structures | Strict XYZ/extXYZ, restart, Cartesian GJF/COM, CIF and VASP5 POSCAR/CONTCAR reading; extXYZ/XYZ export and JSON sidecars | Not arbitrary syntax or model reconstruction; unknown PBC is not `NONE` |
-| Input generation | Bounded GPW/GAPW and GFN-xTB tasks; non-hybrid and hybrid DFT; basis registry, DFT+U, magnetism, fixed atoms, CDD, vibrations and CUBE requests | Not full Multiwfn coverage; limits depend on version, data, task and combination. Syntax/data checks are not native or scientific validation |
-| CUBE analysis | Streaming checks; aligned density difference and planar profiles; MO statistics and ESP conversion/surface statistics | No resampling or registration; no charge partitioning, work functions or general all-electron nuclear ESP certification |
-| Vibrations and thermochemistry | CP2K 2026.2 molecular and periodic partial-Hessian observation; explicit external Shermo 2.6.2 or read-only import | Not full periodic phonons or an internal thermal model; separate reference-state and convergence validation |
+| Input generation | Bounded GPW/GAPW and GFN-xTB tasks; non-hybrid and hybrid DFT; basis registry, DFT+U, magnetism, fixed atoms, CDD, vibrations, CUBE requests, SCF mixing/smearing/outer-SCF/restart controls (`scf_settings.py`, `restart_settings.py`), and opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi population controls (`population.py`) | Not full Multiwfn coverage; limits depend on version, data, task and combination. Syntax/data checks are not native or scientific validation |
+| CUBE analysis | Streaming checks; aligned density difference and planar profiles; MO statistics and ESP conversion/surface statistics | No resampling or registration; no periodic Bader/REPEAT partitioning, work functions or general all-electron nuclear ESP certification |
+| Populations, vibrations and thermochemistry | CP2K 2026.2 Mulliken/Lowdin/Hirshfeld `.out` and LibVori `.voronoi` charge-table parsing (`populations`); molecular/periodic partial-Hessian vibration and IR intensity observation + Lorentzian/Gaussian broadening (`ir-spectrum`); pure-Python built-in RRHO/Grimme/Truhlar thermochemistry (default) plus backward-compatible external Shermo 2.6.2 / `shermo-read` | Not full periodic phonons; separate reference-state and convergence validation required |
 | Companion viewer | Optional explicit X11 and bounded headless PNG workflows | Supported flags depend on the companion version; no general interactive rendering validation |
 | Packaging and CI | Core-only and extras CI definitions, offline sdist/wheel audit and clean-venv smoke workflow | Not publication or a project licensing decision; see historical checks for actual coverage |
-| Agent and MCP | Optional local stdio MCP server (`cp2kkit-mcp`, AGENT-1/AGENT-2, tool contract `1.1.0`): 7 read-only tools by default (`discover`, `parse_output`, `assess_quality`, `inspect_structure`, `parse_vibration`, `check_cube`, `preview_input`) plus opt-in `--allow-publish` exclusive `publish_input` and optional `--cp2k-data-dir` over Linux `dir_fd`/`O_NOFOLLOW` and isolated worker | Linux local stdio only; no execution, deletion, overwrite, HTTP transport, or unverified third-party host integration; AGENT-3 remains unassigned |
+| Agent and MCP | Optional local stdio MCP server (`cp2kkit-mcp`, tool contract `1.2.0`): 9 read-only tools by default (`discover`, `parse_output`, `assess_quality`, `inspect_structure`, `parse_vibration`, `check_cube`, `parse_populations`, `compute_thermochemistry`, `preview_input`) plus opt-in `--allow-publish` exclusive `publish_input` and optional `--cp2k-data-dir` over Linux `dir_fd`/`O_NOFOLLOW` and isolated worker | Linux local stdio only; no execution, deletion, overwrite, HTTP transport, or unverified third-party host integration |
 
 ## Recent 0.5.x–0.6.x milestones
 
-- **0.6.0 — Track 2: ARC-3 generator decoupling and AGENT-2 MCP expansion:**
-  Decouple input generation (`inputgen.py`, `xtb.py`, `density_workflow.py`)
-  into read-only validated plans (`prepare_input`), deterministic rendering
-  (`render_input`), schema `0.1.0` manifest assembly (`build_manifest`), and
-  protected publication (`plan_output_files`, `protected_source_paths`,
-  `publish_input`), keeping `generate_input` / `write_input` signatures and
-  outputs byte-identical and switching `input_editor.py` draft validation to
-  `prepare_input`. Deliver **AGENT-2** (`tool-contract 1.1.0`, backward-compatible
-  with `1.0.0`): extend read-only MCP coverage (`cp2kkit_inspect_structure`,
-  `cp2kkit_parse_vibration`, `cp2kkit_check_cube` with 64 MiB / 2,000,000-voxel
-  streaming caps), add zero-write `cp2kkit_preview_input`, add opt-in
-  (`--allow-publish`) strictly exclusive `cp2kkit_publish_input` with pre-publish
-  source/data re-verification and inode-ownership-aware rollback, and support
-  optional operator-pinned read-only `--cp2k-data-dir` without leaking host
-  paths. Core remains pure Python stdlib; exchange schema stays `0.1.0`.
-- **0.5.5 — Track 1 hardening, PERF-1, and ROB-1:** Harden CP2K `(6E13.5E3)`
-  fixed-width scalar CUBE parsing (trailing spaces, processor-optional leading
-  zero, strict validation, and end-to-end regressions across `cube-check`,
-  `cube-diff`, `cube-planar`, `cube-mo`, and `cube-esp`), complete **PERF-1**
-  streaming UTF-8 discovery and output parsing (`io.TextLineStream`,
-  `discovery.py`, `parser.py`, `trajectory.py`, `thermochemistry.py`) with
-  AGENT-1 shared-logic parity, complete **ROB-1** explicit unsupported-hard-link
-  diagnostics and rollback tests without copy/overwrite fallback, and document
-  a read-only third-party MCP host smoke checklist plus an incremental
-  anonymized real-fixture intake matrix. Core remains pure Python stdlib;
-  schema `0.1.0` and MCP tool contract `1.0.0` are unchanged.
-- **0.5.4 — AGENT-1:** Add the optional read-only local stdio MCP adapter
-  (`cp2kkit-mcp`, extra `cp2kkit[mcp]`) exposing `cp2kkit_discover`,
-  `cp2kkit_parse_output`, and `cp2kkit_assess_quality` over shared discovery,
-  parsing, and quality logic with Linux `dir_fd`/`O_NOFOLLOW` workspace
-  boundaries, redacted projections, fixed resource budgets, framed stdio, and a
-  reapable isolated worker. Core remains pure Python stdlib; schema stays
-  `0.1.0`. See the [Agent MCP contract](agent-mcp-contract.md).
-- **0.5.3 — Correctness fixes:** Close the five [0.5.2 review findings](known-issue-fixes.md)
-  in optimization quality, output records, directory selection and single-file
-  rollback. Whole-file performance remains **PERF-1**.
-- **0.5.2 — DOC-1:** Reorganize the README by workflow, focus the roadmap and
-  handoff on current work, and archive closed records without relocating the
-  in-place closeout, contract, validation or third-party files. Software version
-  changes; runtime behavior and exchange schema do not.
-- **0.5.1 — MO/ESP:** Extend CUBE recognition and add `cube-mo` / `cube-esp`
-  (TUI **6/4** and **6/5**) with bounded streaming analysis, optional derived
-  exports and headless/interactive viewer integration. Density-only rules
-  remain for `cube-diff` and `cube-planar`. See the
-  [MO and ESP contract](cube-mo-esp-contract.md) and
-  [0.5.1 closeout](development-handoff.md#previous-code-baseline-051).
-- **0.5.0 — PKG-1:** Add core-only Python 3.10–3.14 CI, `[plot,ui]` checks on
-  3.10 and 3.12, packaging and Ruff checks, and an offline audit of the sdist
-  and wheel built from it. See the
-  [historical handoff](history/handoffs-0.4-0.5.0.md#historical-handoff-050)
-  for the actual checks run and their limits.
+See [CHANGELOG.md](../CHANGELOG.md) for full release notes.
 
-See the [changelog](../CHANGELOG.md) for release-by-release changes.
+- **0.6.1:** Split `agent.py` into focused internal modules; added SCF mixing/
+  smearing/outer-SCF/restart controls (`scf_settings.py`,
+  `restart_settings.py`), atomic population inputs and `.out`/`.voronoi`
+  parsing (`population.py`, `population_results.py`, `populations`), built-in
+  pure-Python RRHO/Grimme/Truhlar thermochemistry (`thermo_builtin.py`, default
+  backend) and IR broadening/plotting (`ir_spectrum.py`, `ir-spectrum`), MCP
+  tool contract `1.2.0` (9 read-only tools + opt-in `publish_input`), and real
+  CP2K `2026.2` `CELL_OPT`/population/IR fixtures.
+- **0.6.0:** Completed **ARC-3** generator decoupling (`prepare_input` /
+  `render_input` / `build_manifest` / `publish_input`), **AGENT-2** MCP
+  expansion (`1.1.0`, preview + opt-in exclusive publish + `--cp2k-data-dir`),
+  `--poisson-solver` (`214`) + centered cubic `WAVELET` checks, and strict
+  `.restart` `MULTIPLE_UNIT_CELL 1 1 1` parsing.
+- **0.5.5:** Hardened CP2K `(6E13.5E3)` CUBE parsing, completed **PERF-1**
+  streaming discovery/parsing and **ROB-1** unsupported-hard-link diagnostics.
+- **0.5.4:** Delivered **AGENT-1** read-only local stdio MCP adapter (`1.0.0`).
+- **0.5.3:** Closed five [0.5.2 correctness findings](known-issue-fixes.md).
+- **0.5.2:** Completed **DOC-1** documentation reorganization and archiving.
+- **0.5.1:** Added `cube-mo` / `cube-esp` and headless viewer bridge (see
+  [0.5.1 closeout](development-handoff.md#previous-code-baseline-051)).
+- **0.5.0:** Completed **PKG-1** CI, packaging audit, and clean-venv smoke (see
+  [historical handoff](history/handoffs-0.4-0.5.0.md#historical-handoff-050)).
 
 ## Planned 0.5.x release sequence
 
-**PKG-1 completed in 0.5.0**, **MO/ESP CUBE post-processing completed in
-0.5.1**, **DOC-1 completed in 0.5.2**, correctness fixes landed in **0.5.3**,
-and **AGENT-1 completed in 0.5.4**.
-The cycle keeps the standard-library core, schema **0.1.0**, CLI exit codes
-(`0/2/3/4/5/6/7`), main-menu numbering (`1–7`) and non-destructive evidence
-rules. No delivery dates, publication or native CP2K certification are implied.
+All three `0.5.x` foundation stages are complete while preserving the
+stdlib-only core, schema **0.1.0**, exit codes (`0/2/3/4/5/6/7`), and main-menu
+numbering (`1–7`).
 
-| Order | Stage | Scope and acceptance boundary |
-|---|---|---|
-| 1 | **PKG-1** (completed in 0.5.0) | Lightweight CI, manifest/metadata audit, offline build and clean-venv smoke. Keep optional extras isolated; licensing and publication are owner decisions. |
-| 2 | **DOC-1** (completed in 0.5.2) | Put workflows and Quick start first, archive closed milestones and checks, and preserve local links, provenance, version history and scientific limits. |
-| 3 | **AGENT-1** (completed in 0.5.4) | Define read-only tool/error contracts and add an optional thin local stdio MCP adapter (`cp2kkit-mcp`). Reuse discovery, parsing and quality logic; test protocol, evidence and isolation before claiming integration. |
-
-Deferred outside this initial sequence: `AGENT-2`, `AGENT-3`, `ARC-3`, `PERF-1`,
-`ROB-1`, `TEST-1`, coordinated `cp2kkit-viewer` release packaging and broader
-native CP2K validation, unless explicitly scheduled in a later round. See the
-[Agent track](#planned-agent-integration-and-optional-mcp-support) and
-[review backlog](#review-follow-up-backlog).
+| Order | Stage | Completed in | Summary |
+|---:|---|---|---|
+| 1 | **PKG-1** | `0.5.0` | Core/extras CI, metadata audit, offline sdist/wheel build, and clean-venv smoke |
+| 2 | **DOC-1** | `0.5.2` | Workflow-first README, focused roadmap/handoff, and archived closed records |
+| 3 | **AGENT-1** | `0.5.4` | Read-only local stdio MCP server (`cp2kkit-mcp`, `1.0.0`) over shared domain logic |
 
 ## Active priorities and post-0.5.4 planning
 
-All three planned `0.5.x` foundation stages (**PKG-1**, **DOC-1**, and
-**AGENT-1**) are complete. The long-term product direction is a **self-contained
-CP2K workflow toolkit**: everyday CP2K pre-processing, output diagnosis,
-electronic-structure analysis, real-space CUBE analysis, thermochemistry,
-reaction paths, visualization (via companion `cp2kkit-viewer`), and Agent/MCP
-tooling should run end-to-end inside `cp2kkit` without requiring external
-Multiwfn, Shermo, VMD, or ad-hoc script chains.
+The product direction is a **self-contained CP2K workflow toolkit**: everyday
+CP2K input preparation, output diagnosis, electronic-structure analysis,
+real-space CUBE analysis, thermochemistry, reaction paths, visualization (via
+`cp2kkit-viewer`), and Agent/MCP tooling should run inside `cp2kkit` without
+requiring external Multiwfn, Shermo, VMD, or ad-hoc script chains.
 
-Architectural rule for self-contained growth: keep the core package pure Python
-stdlib with schema `0.1.0`; isolate compute-intensive 3D grid, fitting, or
-trajectory kernels (such as periodic Bader partitioning, periodic REPEAT
-fitting, or large-trajectory RDF/MSD) behind optional acceleration extras
-(for example a future optional numerical backend or companion native binary)
-without adding mandatory core dependencies. No delivery dates, license changes,
-PyPI publication, or native CP2K certification are implied.
+Architectural rules:
 
-### Track 1: Hardening, streaming, and native evidence (`0.5.5`)
+- **Pure-stdlib core + optional `cp2kkit[science]`:** keep core pure Python
+  `>=3.10` stdlib with schema `0.1.0`. Introduce optional `cp2kkit[science]`
+  (`numpy`/`scipy`) for compute-intensive 3D grid/fitting/path kernels (periodic
+  Bader, REPEAT, IDPP, RDF/MSD); consider an optional Rust backend only if a
+  measured bottleneck remains too slow under vectorized NumPy.
+- **Four-surface policy:** Core API/CLI is the 100% authority; TUI covers
+  high-frequency workflows (~80%, stable main menu `1–7`); `cp2kkit-mcp` stays
+  curated (passing new input options via `settings` and adding only high-value
+  read-only aggregate tools); `cp2kkit-viewer` stays loosely coupled.
+- **Module and fixture hygiene:** keep new input subdomains in dedicated modules
+  rather than growing `inputgen.py`, and pair each new calculation type with an
+  anonymized, provenance-tracked real CP2K `2026.2` fixture in
+  `tests/fixtures/cp2k-2026.2-real/`.
 
-1. **Harden CUBE grid parsing for CP2K `2026.2` fixed-width formatting (completed in `0.5.5`).**
-   Audited `cube.py` against CP2K `2026.2` (`pw/realspace_grid_cube.F`
-   `(6E13.5E3)`), hardened trailing-space and processor-optional leading-zero
-   handling within exact 13-character fields without relaxing strict numeric,
-   finite, or count validation, and added end-to-end regressions across
-   `cube-check`, `cube-diff`, `cube-planar`, `cube-mo`, and `cube-esp`.
-2. **Grow the native-format evidence base (intake matrix ready; fixtures incremental).**
-   Added the anonymized real-fixture intake matrix and provenance rules in
-   [fixture provenance](../tests/fixtures/README.md). Collecting small,
-   distributable anonymized outputs for single points, SCF failure/truncation,
-   geometry success/max-step failures, and restart chains remains incremental.
-3. **Evaluate and implement `PERF-1` streaming discovery and parsing (completed in `0.5.5`).**
-   Benchmarked wall time and peak memory before and after implementing bounded
-   streaming I/O (`io.TextLineStream`, `discovery.py`, `parser.py`,
-   `trajectory.py`, `thermochemistry.py`) while preserving full-byte SHA-256,
-   strict UTF-8, evidence line numbers, segmentation, malformed/truncated
-   diagnostics, full-file multi-project scans, `read_text`, and AGENT-1 parity.
-4. **Close small operational gaps (`ROB-1` completed in `0.5.5`; host checks incremental).**
-   Added explicit unsupported-hard-link diagnostics (`io.unsupported_hard_link_error`)
-   and rollback tests for `staged_files` and `inputgen.write_input` without
-   automatic copy/overwrite fallback, and added a read-only third-party MCP
-   host smoke checklist in [Agent MCP contract](agent-mcp-contract.md). Recording
-   actual third-party MCP host smoke runs remains incremental.
+No delivery dates, license changes, PyPI publication, or native CP2K
+certification are implied.
 
-### Track 2: Generator decoupling and Agent preview/generation (`0.6.0`, completed)
+### Completed foundation tracks (`0.5.5`–`0.6.0`)
 
-1. **Advance `ARC-3` incrementally (completed in `0.6.0`).** Separated
-   `inputgen.py`, `xtb.py`, and `density_workflow.py` validation and data
-   resolution (`prepare_input` returning frozen `DFTInputPlan`, `XTBInputPlan`,
-   or `DensityDifferencePlan`) from deterministic rendering (`render_input`),
-   manifest assembly (`build_manifest`), and protected publication
-   (`plan_output_files`, `protected_source_paths`, `publish_input`), while
-   keeping `generate_input` / `write_input` signatures and outputs byte-identical
-   and moving `input_editor.py` draft checks onto `prepare_input`.
-2. **Deliver `AGENT-2` (completed in `0.6.0`).** Extended read-only MCP
-   coverage (`cp2kkit_inspect_structure`, `cp2kkit_parse_vibration`, bounded
-   streaming `cp2kkit_check_cube` at 64 MiB / 2,000,000 voxels) and added
-   strictly separated zero-write `cp2kkit_preview_input` and opt-in
-   (`--allow-publish`) exclusive `cp2kkit_publish_input` (rechecking source and
-   pinned `--cp2k-data-dir` identity before linking, refusing existing targets,
-   and performing inode-ownership-aware rollback without promising crash-atomic
-   multi-file writes). Upgraded MCP tool contract to `1.1.0` while keeping all
-   three AGENT-1 tools backward-compatible and excluding arbitrary shell,
-   CP2K/Shermo/viewer execution, scheduler actions, and deletion.
+- **Track 1 (`0.5.5`):** CP2K `(6E13.5E3)` CUBE hardening, **PERF-1** streaming
+  discovery/parsing, **ROB-1** unsupported-hard-link diagnostics, real-fixture
+  intake matrix ([fixture provenance](../tests/fixtures/README.md)), and MCP
+  host smoke checklist.
+- **Track 2 (`0.6.0`):** **ARC-3** generator decoupling (`prepare_input` /
+  `render_input` / `build_manifest` / `publish_input`) and **AGENT-2** MCP
+  expansion (`1.1.0`, preview + opt-in exclusive publish + `--cp2k-data-dir`).
 
 ### Track 3: Self-contained CP2K workflow waves (`0.6.1+` / `0.7.x`)
 
 Earlier `0.2.x–0.4.x` implementations retain their historical **Multiwfn
 `2026.10.1`** records in [provenance](../third_party/multiwfn/PROVENANCE.md).
-Input-generation planning now references user-supplied **Multiwfn `2026.12.24`**
+Post-`0.5.4` planning references user-supplied **Multiwfn `2026.12.24`**
 (`cp2kmate.f90`, SHA-256
 `5eb21d5d5519cc8c6fbd647825cda3cd211b8c5de3159108b84b6a779d5ea047`) alongside
-CP2K `v2026.2` source verification, while pairing each wave with native
-`cp2kkit` post-processing, plotting, and optional MCP exposure so CP2K
-workflows remain self-contained. Unlike Multiwfn's interactive presets,
-`cp2kkit` must never silently override solver, mixing, smearing, periodicity,
-solvation, or `ADDED_MOS` settings to make an option succeed.
+CP2K `v2026.2` source verification, never silently overriding physical settings.
 
 | Stage | Self-contained workflow scope (input + post-processing + visualization) | Target menu IDs and boundary |
 |---|---|---|
-| `0.6.1` candidate: SCF robustness, populations & built-in thermochemistry | Density mixing (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`); smearing methods (Fermi-Dirac, Gaussian, Methfessel-Paxton, Marzari-Vanderbilt with explicit temperature/`SIGMA`); outer SCF toggle, `EPS_DEFAULT`, and wavefunction/MOTION restart controls; atomic population inputs (Mulliken, Löwdin, Hirshfeld, Voronoi, REPEAT, preserving explicit caveats on CP2K Hirshfeld-I and molecular RESP) plus `.out` charge-table parsing; `&MO_MOLDEN`/`&MO_KP` compatibility export and additional CUBE channels (`ELF`, `V_XC`, `EFIELD`); **built-in pure-Python RRHO and quasi-harmonic (Grimme/Truhlar) thermochemistry** plus IR broadening/plotting so molecular and surface-adsorbate thermochemistry no longer requires the external Shermo binary (retaining `shermo-read` compatibility) | `304`, `323`, `330–331`, `340`, `520–524`, `530`, `606`, `611`, `630`, plus main `7` thermochemistry/IR. Keep external Shermo optional rather than required |
-| `0.6.2` candidate: Electronic structure & surface/electrochemistry | CP2K `2026.2` `&PRINT/&DOS` (`&CURVE`/`&PDOS`) and k-point band paths (`&KPOINT_SET`), paired with built-in `.pdos`/DOS curve broadening/plotting, `.bs` band-structure parsing (VBM/CBM, direct/indirect gap, plotting), and k-point eigenvalue DOS/gap extraction; explicit Poisson solver (`PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`) and centering controls; surface dipole correction and **built-in work-function workflow** (`v_hartree` planar average + Fermi level + dipole correction); SCCS implicit solvation (`ANDREUSSI` and 3D-periodic `SAA_ANDREUSSI`); bounded explicit-constraint GC-SCF (`&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`) | `213–214`, `612`, `620–622`, `901–903`, `920–921`. Verify CP2K `2026.2` section/periodicity gates explicitly; reject missing prerequisites rather than auto-mutating physical settings |
-| `0.6.3` candidate: Self-contained 3D CUBE analysis (Bader, REPEAT & slices) | **3D periodic Bader charge partitioning** directly from CP2K `E_DENSITY_CUBE` (with explicit pseudopotential valence-electron `q` verification and fragment charge aggregation); **periodic REPEAT electrostatic-potential charge fitting** directly from CP2K `v_hartree` CUBE (explicit sign/unit handling); **2D planar slices and 1D line profiles** across density, CDD, ESP, ELF, and spin-density CUBEs; expanded `cp2kkit-viewer` headless/interactive rendering to replace external VMD scripts | Core contracts + optional numerical acceleration layer (`[science]` or companion native binary). Retain `.molden`/`.mokp` export for interoperability; defer general real-space wavefunction-evaluation topology (AIM/RDG/IGMH from `.molden`) to a later optional milestone |
-| `0.6.4` candidate: Reaction paths & transition states (CI-NEB / BAND & Dimer) | Strict endpoint atom/cell/PBC verification; linear/IDPP initial-path generation; BAND/CI-NEB and Dimer transition-state inputs; built-in BAND output analysis (energy profiles, force/step convergence, candidate TS extraction, PBC wrapping, and R-TS-P trajectory/plot export) | `801–807`, plus read-only path analysis. Never execute CP2K or submit jobs |
-| `0.7.x` candidates: Excited states, MD, convergence protocols & specialized methods | **TDDFT closed loop** (singlet/triplet, `NSTATES`, sTDA, excited-state forces/opt, SOC-TDDFT + excitation/oscillator parsing and UV-Vis broadening); **MD closed loop** (NVE/NVT/NPT, thermostats/barostats, cadence + T/E/P/cell evolution, RDF, MSD, and frame extraction); **protected multi-file convergence protocols** (`CUTOFF`/`REL_CUTOFF`/k-point sweeps + summary plots); specialized tasks on demand (BSSE `660`, Raman/NMR/polarizability/XAS_TDP/CDFT, broader ADMM/RI-HFX including k-point `KP_RI_MEMORY_ESTIMATE`, DFT-D4, correlated/semiempirical/`FIST`); `AGENT-3` capability registries and owner licensing/publication decisions | `130`, `150`, `511`, `642`, `650–654`, `660`, `700–721`, `1010–1012`, plus optional future wavefunction-evaluation engine if demand justifies it |
+| `0.6.1` (**implemented**): SCF robustness, populations & built-in thermochemistry | Split `agent.py` into internal modules; closed `CELL_OPT`/population/IR anonymized real CP2K `2026.2` fixtures; density mixing (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`), smearing (`FERMI_DIRAC`, `GAUSSIAN`, `METHFESSEL_PAXTON`, `MARZARI_VANDERBILT`), `OUTER_SCF`, `EPS_DEFAULT`, and WFN/MOTION restart controls; Mulliken/Lowdin/Hirshfeld/LibVori Voronoi inputs + `.out`/`.voronoi` parsing; built-in pure-Python RRHO/Grimme/Truhlar thermochemistry (default) + IR broadening/plotting; MCP `1.2.0` | `304`, `323`, `330–331`, `340`, `520–524`, `630`, TUI `5/5`, `7/t`, `7/i`; `shermo-read` and `--shermo` retained |
+| `0.6.2` (next): Electronic structure & surface/electrochemistry | CP2K `2026.2` `&PRINT/&DOS` (`&CURVE`/`&PDOS`) and k-point band paths (`&KPOINT_SET`), paired with built-in `.pdos`/DOS broadening/plotting, `.bs` band-structure parsing (VBM/CBM, direct/indirect gap, plotting), and k-point eigenvalue DOS/gap extraction; explicit centering (`213`), surface dipole correction, and **built-in work-function workflow** (`v_hartree` planar average + Fermi level + dipole correction); optional SCCS implicit solvation (`ANDREUSSI`, `SAA_ANDREUSSI`) and bounded explicit-constraint GC-SCF (`&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`) | `213`, `612`, `620–622`, `901–903`, `920–921` (`214` shipped in `0.6.0`). Verify CP2K `2026.2` section/periodicity gates explicitly; reject missing prerequisites |
+| `0.6.3`: Reaction paths & transition states (CI-NEB / BAND & Dimer) | Strict endpoint atom/cell/PBC verification; linear/IDPP initial-path generation (optional `cp2kkit[science]` acceleration for IDPP); BAND/CI-NEB and Dimer transition-state inputs; built-in BAND output analysis (energy profiles, force/step convergence, candidate TS extraction, PBC wrapping, and R-TS-P trajectory/plot export) | `801–807`, plus read-only path analysis. Never execute CP2K or submit jobs |
+| `0.6.4`: Self-contained 3D CUBE analysis (Bader, REPEAT, slices & extra exports) | **3D periodic Bader charge partitioning** from CP2K `E_DENSITY_CUBE` (explicit pseudopotential valence `q` check and fragment charge sums); **periodic REPEAT ESP charge fitting** from CP2K `v_hartree` CUBE; **2D planar slices and 1D line profiles** across density, CDD, ESP, ELF, and spin-density CUBEs; additional CUBE channels (`ELF`, `V_XC`, `EFIELD`) and `&MO_MOLDEN`/`&MO_KP` compatibility export; expanded `cp2kkit-viewer` rendering | `530`, `606`, `611`, `630`, core CUBE contracts + optional `cp2kkit[science]` (`numpy`/`scipy`). Defer general real-space wavefunction topology (AIM/RDG/IGMH from `.molden`) |
+| `0.7.x` (demand-driven): Excited states, MD, convergence protocols & specialized methods | **TDDFT closed loop** (singlet/triplet, `NSTATES`, sTDA, excited-state forces/opt, SOC-TDDFT + UV-Vis broadening); **MD closed loop** (NVE/NVT/NPT, thermostats/barostats + T/E/P/cell evolution, RDF, MSD, frame extraction); **protected multi-file convergence protocols** (`CUTOFF`/`REL_CUTOFF`/k-point sweeps + plots); specialized tasks on demand (BSSE `660`, Raman/NMR/polarizability/XAS_TDP/CDFT, k-point RI-HFX, DFT-D4, correlated/semiempirical/`FIST`); `AGENT-3` capability registries | `130`, `150`, `511`, `642`, `650–654`, `660`, `700–721`, `1010–1012`. Demand-driven only; no delivery commitment |
 
 ### Track 4: Ongoing delivery discipline
 
@@ -194,8 +124,19 @@ solvation, or `ADDED_MOS` settings to make an option succeed.
   relevant physical settings.
 - **Maintain delivery checks.** Keep core-only and optional-extra paths separate,
   preserve schema `0.1.0` and metadata compatibility, and distinguish CI
-  definitions and offline artifact checks from publication. The owner decides
-  licensing.
+  definitions and offline artifact checks from publication.
+- **Academic/research licensing posture and `1.0.0` readiness gates.** Keep the
+  current academic/research positioning with explicit
+  [third-party notices](../THIRD_PARTY_NOTICES.md) and required upstream
+  citations; do not claim a whole-project standard OSS license or publish to
+  PyPI unless upstream terms are explicitly resolved. Before considering a
+  `1.0.0` milestone, satisfy four gates: (1) explicit contract/schema freeze
+  decision across CLI exit codes (`0/2/3/4/5/6/7`), JSON schema, and MCP tool
+  contract `1.x`; (2) passing CI across Python `3.10–3.14`, `[plot,ui]`,
+  `[mcp]`, Ruff, and offline packaging; (3) at least one recorded read-only
+  smoke verification on a real third-party MCP host; and (4) self-contained
+  closure of the core daily workflow waves (`0.6.1`–`0.6.3`, and `0.6.4` if
+  included in the `1.0` boundary).
 
 ## Planned Agent integration and optional MCP support
 
@@ -315,43 +256,33 @@ upstream defaults or emission of unchecked target-version keywords.
 
 ### Staged extensions
 
-1. **Defaults, SCF, and boundary behavior:** Verify density mixing
-   (`NEW_PULAY_MIXING`, `KERKER_MIXING`), smearing variants (Gaussian,
-   Methfessel-Paxton, Marzari-Vanderbilt cold smearing), outer SCF, restart
-   controls, explicit Poisson solvers (`PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`),
-   low-dimensional vacuum, centering, cell repetition, external structure links
-   and k-point symmetry options before broadening defaults or accepted
-   combinations.
-2. **KIND, spin and constraints:** Build on explicit Ueff/L, collinear atom or
-   element seeds and fixed-atom support. Review independent KIND/basis/potential
-   controls, broader +U d/f element ranges and projectors/occupations, CDFT,
-   additional constraints and anisotropic pressure separately. Explicit seeds do
-   not validate magnetic states.
+1. **Defaults, SCF, and boundary behavior:** Poisson solver (`214`), density
+   mixing (`330`/`331`), smearing distributions (`340`), outer SCF (`323`),
+   `EPS_DEFAULT` (`304`), and WFN/MOTION restart controls (`520`–`524`) landed
+   in `0.6.0–0.6.1`. Remaining candidates: low-dimensional vacuum, explicit
+   centering (`213`), cell repetition, external structure links, and k-point
+   symmetry (`311`).
+2. **KIND, spin and constraints:** Build on explicit Ueff/L, collinear seeds,
+   and fixed atoms. Review independent KIND/basis/potential controls, broader
+   +U d/f ranges, CDFT, additional constraints, and anisotropic pressure.
 3. **Methods and bases:** Audit broader meta-GGA tasks, native UZH-PBE checks,
-   UZH-PBE0, wider HFX/ADMM/RI-HFX (including periodic HSE06 cutoff and k-point
-   RI-HFX print/memory diagnostics), DFT-D4, additional auxiliary and
-   all-electron families, q policies, correlated methods, semiempirical/force
-   fields and linear-scaling SCF options. Do not infer support from an existing
-   functional ID.
-4. **Tasks:** Retain bounded molecular and surface partial-Hessian preparation
-   and separate result observation. BAND/CI-NEB, Dimer TS, TDDFT (singlet/triplet,
-   sTDA, excited-state forces, SOC-TDDFT), MD, BSSE, broader vibration support
-   (Raman/phonons), NMR, polarizability, real-time electrons, PIMD and XAS_TDP
-   are staged candidates, not commitments. BAND/NEB here means bounded input
-   generation and read-only path analysis, not submission.
-5. **Environment and outputs:** Evaluate SCCS (`ANDREUSSI` and 3D-periodic
-   `SAA_ANDREUSSI`), explicit-constraint GC-SCF (`&GCE` +
-   `&PLANAR_COUNTER_CHARGE`), external fields, surface dipole correction,
-   `&PRINT/&DOS` (`&CURVE`/`&PDOS`), k-point band paths, atomic populations
-   (with explicit caveats for CP2K Hirshfeld-I and molecular RESP), wavefunction
-   exports (`&MO_MOLDEN` / `&MO_KP`), additional CUBE channels (`ELF`/`V_XC`/
-   `EFIELD`), trajectory/restart controls and protected multi-file
-   cutoff/k-point convergence protocols by workflow. Pair CP2K-native CUBE and
-   output formats with built-in `cp2kkit` post-processing (including periodic
-   Bader partitioning, periodic REPEAT fitting, 2D slices, PDOS/band/work-function
-   analysis, and native RRHO thermochemistry) while keeping `.molden`/`.mokp`
-   export for interoperability and deferring general real-space wavefunction
-   evaluation engines to a separate future milestone.
+   UZH-PBE0, wider HFX/ADMM/RI-HFX (including k-point RI-HFX diagnostics),
+   DFT-D4, additional auxiliary/all-electron families, correlated/semiempirical/
+   force-field methods, and linear-scaling SCF.
+4. **Tasks:** Retain bounded molecular/surface partial-Hessian preparation and
+   result observation. Staged candidates: BAND/CI-NEB, Dimer TS, TDDFT, MD,
+   BSSE, Raman/phonons, NMR, polarizability, real-time propagation, PIMD, and
+   XAS_TDP (never automatic execution or submission).
+5. **Environment and outputs:** Mulliken/Lowdin/Hirshfeld/LibVori Voronoi
+   inputs (`630`), `.out`/`.voronoi` parsing (`populations`), built-in RRHO/QH
+   thermochemistry, and IR broadening (`ir-spectrum`) landed in `0.6.1`.
+   Remaining candidates: SCCS (`ANDREUSSI`/`SAA_ANDREUSSI`), explicit-constraint
+   GC-SCF (`&GCE` + `&PLANAR_COUNTER_CHARGE`), external fields, surface dipole
+   correction, `&PRINT/&DOS` (`&CURVE`/`&PDOS`), k-point band paths,
+   `&MO_MOLDEN`/`&MO_KP`, additional CUBE channels (`ELF`/`V_XC`/`EFIELD`),
+   trajectory cadence, and protected cutoff/k-point convergence protocols,
+   paired with built-in periodic Bader, REPEAT, 2D slices, and PDOS/band/
+   work-function post-processing.
 
 ### Acceptance and provenance
 

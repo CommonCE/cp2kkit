@@ -8,6 +8,67 @@ Versions use **A.B.C**: A is decided manually by the user; features increment B
 and reset C; fixes increment C with A/B unchanged. A mixed feature/fix round
 increments B once. Explicit user version requests take priority.
 
+## 0.6.1
+
+- **Pre-wave hygiene (`agent.py` split):** Decompose `src/cp2kkit/agent.py`
+  (2,143 lines) into focused internal modules (`_agent_common.py`,
+  `_agent_schemas.py`, `_agent_analysis.py`, `_agent_input.py`) behind a thin
+  facade preserving all public exports, dynamic `MAX_*` budget patching, and
+  existing tests.
+- **SCF usability and restart controls (`scf_settings.py`, `restart_settings.py`):**
+  - Add explicit `EPS_DEFAULT` (CLI `--eps-default`, TUI `304`), OT `OUTER_SCF`
+    toggle (`--outer-scf`/`--no-outer-scf`, TUI `323`), diagonalization density
+    mixing (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`,
+    `NEW_PULAY_MIXING` with `QK`/`QKAPPA`/`QM` for target `2026.2`, and
+    `KERKER_MIXING`, TUI `330`/`331`), and smearing distributions
+    (`FERMI_DIRAC` [K], plus `GAUSSIAN`, `METHFESSEL_PAXTON`, and
+    `MARZARI_VANDERBILT` with `SIGMA [eV]` for target `2026.2`, TUI `340`/shortcut `6`).
+  - Add independent WFN and MOTION restart write toggles (`--wfn-restart-write`/
+    `--no-wfn-restart-write`, `--motion-restart-write`/`--no-motion-restart-write`),
+    backup copy counts, and explicit `SCF_GUESS` + `WFN_RESTART_FILE_NAME`
+    (`--scf-guess`, `--wfn-restart-file`, TUI `520`–`524`) without opening or
+    touching restart files on disk. Default `0.6.0` outputs remain byte-identical.
+- **Atomic population input generation and charge-table parsing (`population.py`,
+  `population_results.py`):**
+  - Add opt-in DFT population print controls under `FORCE_EVAL/DFT/PRINT` for
+    Mulliken, Lowdin, Hirshfeld (`SELF_CONSISTENT`, `SHAPE_FUNCTION`,
+    `REFERENCE_CHARGE`), and LibVori Voronoi (`VORONOI_RADII`, gated by explicit
+    `--libvori-available` user build assertion, never probed; TUI `630`), while
+    documenting CP2K `SELF_CONSISTENT` (full-shape scaling vs Bultinck
+    Hirshfeld-I) and omitted molecular RESP caveats explicitly.
+  - Add read-only `cp2kkit populations` CLI subcommand, TUI `5 / 5`, and
+    `population_results.parse_population` / `parse_population_text` supporting
+    RKS and UKS Mulliken, Lowdin, and Hirshfeld tables from `.out`/`.log`
+    (preserving CP2K UKS Hirshfeld `Spin moment` before `Net charge`) as well as
+    LibVori `.voronoi` frame tables, with exclusive JSON/CSV export.
+- **Built-in pure-Python thermochemistry and IR broadening/plotting
+  (`thermo_builtin.py`, `ir_spectrum.py`, `vibration_results.py`):**
+  - Implement pure-stdlib RRHO and quasi-harmonic (`grimme` free-rotor entropy
+    damping and `truhlar` low-frequency entropy floor) thermochemistry for both
+    `ideal-gas` and `vibrational-only` models, reusing all CP2K strict
+    reference, periodicity, smearing, and active-atom validation gates.
+  - Update `cp2kkit thermochemistry` to default to `--backend builtin` when
+    `--shermo` is omitted while keeping `--shermo` / `--backend shermo` and
+    `shermo-read` 100% backward-compatible; add TUI `7 / t` alongside `7 / s`.
+  - Extend `vibration_results.py` to parse CP2K `VIB|IR int (KM/Mole)` rows
+    (distinguishing unprinted `None` from explicit `0.0`) and add
+    `cp2kkit ir-spectrum` (plus TUI `7 / i`) for Lorentzian/Gaussian broadening
+    to exclusive CSV + schema `0.1.0` JSON and optional Matplotlib PNG (exit `6`
+    when Matplotlib is absent).
+- **MCP tool contract `1.2.0` (`agent.py`, `_agent_schemas.py`,
+  `_agent_analysis.py`, `agent_workspace.py`):**
+  - Extend `cp2kkit-mcp` (backward-compatible minor bump from `1.1.0`) with two
+    curated read-only aggregate tools: `cp2kkit_parse_populations` and
+    `cp2kkit_compute_thermochemistry` (9 read-only tools by default; 10 with
+    `--allow-publish`), plus Phase 1/2 settings fields in `cp2kkit_preview_input`
+    and `cp2kkit_publish_input`.
+- **Real CP2K `2026.2` format evidence (`tests/fixtures/cp2k-2026.2-real/`):**
+  - Add anonymized, provenance-tracked CP2K `2026.2` (`git:c92cc08`) fixtures
+    closing the `CELL_OPT` gap (`si2_cell_opt_passed.out`,
+    `si2_cell_opt_maxstep.out`) and recording real RKS/UKS population
+    (`water_pop_rks.out`, `water_pop_rks.voronoi`, `o2_pop_uks.out`) and IR
+    intensity (`water_vib_ir.out`) outputs.
+
 ## 0.6.0
 
 - Complete **ARC-3** generator decoupling across `src/cp2kkit/inputgen.py`,

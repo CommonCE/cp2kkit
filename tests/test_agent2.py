@@ -143,11 +143,13 @@ def _sample_cp2k_cube(*, title: str = "ELECTRON DENSITY", shape: tuple[int, int,
 @unittest.skipUnless(sys.platform == "linux", "AGENT-2 targets Linux")
 class Agent2ReadOnlyToolsTests(unittest.TestCase):
     def test_contract_version_and_visible_specs_gating(self):
-        self.assertEqual(TOOL_CONTRACT_VERSION, "1.1.0")
+        self.assertEqual(TOOL_CONTRACT_VERSION, "1.2.0")
         ro_names = [s.name for s in visible_tool_specs(allow_publish=False)]
         all_names = [s.name for s in visible_tool_specs(allow_publish=True)]
-        self.assertEqual(len(ro_names), 7)
-        self.assertEqual(len(all_names), 8)
+        self.assertEqual(len(ro_names), 9)
+        self.assertEqual(len(all_names), 10)
+        self.assertIn("cp2kkit_parse_populations", ro_names)
+        self.assertIn("cp2kkit_compute_thermochemistry", ro_names)
         self.assertNotIn("cp2kkit_publish_input", ro_names)
         self.assertIn("cp2kkit_publish_input", all_names)
         pub_spec = next(s for s in TOOL_SPECS if s.name == "cp2kkit_publish_input")

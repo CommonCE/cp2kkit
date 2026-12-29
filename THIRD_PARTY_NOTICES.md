@@ -43,6 +43,13 @@ notice does not assign a whole-project license or certify compatibility.
   sale of modified versions without prior permission, and disclaims warranty.
   The supplied `SYVA.F` carries separate LGPL terms; no redistribution or
   relicensing permission is inferred for any future internal implementation.
+- Software `0.6.1` adds pure-Python `src/cp2kkit/thermo_builtin.py` using
+  published RRHO, Grimme (2012, *Chem. Eur. J.* **18**, 9955–9964), and
+  Truhlar (Ribeiro et al., 2011, *J. Phys. Chem. B* **115**, 14556–14562)
+  statistical-mechanics formulas, with `-ilowfreq 1`/`-ilowfreq 2` scaling
+  conventions cross-checked against Shermo `2.6.2`. No Shermo Fortran code,
+  mass tables, or `SYVA.F` symmetry detection is copied or bundled (rotational
+  symmetry numbers remain explicit caller inputs).
 - Reviewed file SHA-256: `LICENSE.txt` `1e0fc30a5f381f5944bdf4b929add94c8e5983396ee4fabef60942c0149121ac`;
   `loadfile.f90` `af9a7d17f0414b576a4d3c7bcc77ca5a427f2b0013f9d1e8144c29e5f9aaa414`;
   `sub.f90` `79f51da0db4916e41600bc96b5f9238a3f483189c9109823fcfa90190f3228b1`;
@@ -93,6 +100,11 @@ family/q organization; reference-based Multiwfn/CP2K assembly, no coefficients),
 reference counts and file-byte identities, no numerical parameter payload),
 `src/cp2kkit/xtb_versions.py` (tagged 2024.2-2026.2 source hashes/capability checks,
 not bundled upstream code or a claim of native runtime validation),
+`src/cp2kkit/scf_settings.py`, `src/cp2kkit/restart_settings.py`, and
+`src/cp2kkit/population.py` (0.6.1 SCF density-mixing/smearing/outer-SCF,
+WFN/MOTION restart, and Mulliken/Lowdin/Hirshfeld/LibVori Voronoi print
+controls referencing Multiwfn `2026.12.24` options and independently verified
+against CP2K `v2026.2` source; no Fortran or numerical payload bundled),
 and `src/cp2kkit/input_tui.py` / `src/cp2kkit/input_editor.py` (numbered interaction
 and selected inspected upstream main-menu IDs, not a full Fortran UI port).
 Menu 9 fixed atoms references the inspected index/range workflow and

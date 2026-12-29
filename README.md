@@ -2,23 +2,23 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.6.0 preliminary implementation**
+**v0.6.1 preliminary implementation**
 
-cp2kkit is not an internal workflow-platform component. It produces observations,
-exchange files, and proposed inputs through its Python API and CLI. Downstream
-consumers own adapters, internal models, persistence, and execution policies.
-See the [producer/consumer boundary](docs/architecture.md#producer-and-consumer-responsibilities)
+cp2kkit produces observations, exchange files, and proposed inputs via its
+Python API, CLI, TUI, and optional local MCP server. Downstream consumers own
+adapters, persistence, and execution policies; see
+[producer/consumer responsibilities](docs/architecture.md#producer-and-consumer-responsibilities)
 and [public contracts](docs/contracts.md).
 
-- Pure Python 3.10 or newer; the core uses only the standard library. The exchange
-  schema is `0.1.0`, versioned independently of the software.
-- Analysis leaves inputs, restarts, raw outputs, and CUBEs unchanged. Requested
-  exports are protected by default. Ordinary single-input generation may replace
-  a regular `.inp` target, but not a source, data file, or symlink.
-- Reports preserve explicit units and provenance, including source SHA-256 and
-  original text/line evidence where applicable. Unknown or missing is not zero.
-- The optional, separately maintained `cp2kkit-viewer` companion provides Linux
-  X11 inspection and supported headless PNG rendering. The core remains pure Python.
+- **Pure Python >= 3.10 stdlib core**; exchange schema `0.1.0` (versioned
+  independently of the software).
+- **Non-destructive by default:** analysis never modifies sources; exports
+  refuse existing targets. Ordinary single-input generation may replace a
+  regular `.inp` (never a source, data file, or symlink).
+- **Explicit units and provenance:** source SHA-256 and line evidence are
+  preserved; missing or unknown values are `null`, never `0`.
+- **Optional companion viewer:** separately maintained `cp2kkit-viewer`
+  provides Linux X11 inspection and headless PNG rendering.
 
 ## Quick start
 
@@ -48,28 +48,27 @@ not complete logs or CUBEs. See [fixture provenance](tests/fixtures/README.md).
 
 ## Current capabilities
 
-### Output parsing, quality, plots, and trajectory matching
+### Output parsing, quality, plots, trajectory matching, and populations
 
-- `discover` scans one directory level in deterministic order and ignores
-  wrapper logs that lack a CP2K record. `parse` reads an explicit output or
-  selects an unambiguous project/output. Use `--project` to choose among readable
-  projects (unreadable candidates are reported on stderr), or an explicit file
-  to choose among multiple outputs for one project.
-- `parse` exports segmented energy, SCF, optimization, and other supported
-  observations to JSON, while `parse --format csv` emits only `energy` and
-  `scf_iterations` record types (see the [CSV schema](docs/schema.md#csv); for
-  optimization criteria in CSV, use the sidecar from `plot --kind convergence`).
-  Last observed energy is not necessarily final optimized energy. `report`
-  assesses completion, electronic convergence, and geometry convergence
-  separately from the available text.
-- `plot` draws energy, SCF iteration counts (not residuals), or printed
-  optimization criteria. It needs Matplotlib and writes a PNG with CSV and JSON
-  sidecars. Restarted segments are not joined into an inferred continuous run.
-- `match-trajectory` verifies printed step and energy metadata against an
-  XYZ/extXYZ trajectory. A verified step can be exported or viewed; matching
-  does not prove atom identity, coordinate identity, or physical validity.
+- `discover` scans one directory level deterministically and ignores wrapper
+  logs lacking a CP2K record. `parse` reads an explicit output or an
+  unambiguous project (`--project` selects among readable projects; unreadable
+  candidates are reported on stderr).
+- `parse` exports segmented energy, SCF, and optimization observations to JSON;
+  `parse --format csv` emits `energy` and `scf_iterations` records (see
+  [CSV schema](docs/schema.md#csv); for optimization criteria CSV, use
+  `plot --kind convergence`). `report` assesses completion, electronic
+  convergence, and geometry convergence separately from the text.
+- `plot` renders energy, SCF iteration counts, or optimization criteria
+  (requires Matplotlib; writes PNG + CSV/JSON sidecars). Restarts are never
+  merged into an inferred continuous run.
+- `match-trajectory` verifies printed step/energy metadata against an
+  XYZ/extXYZ trajectory without inferring final frames or physical validity.
+- `populations` parses RKS/UKS Mulliken, Lowdin, and Hirshfeld charge/spin
+  tables from CP2K `.out`/`.log` and LibVori `.voronoi` frame tables, with
+  `--method`, `--segment`, `--last`, `--strict`, and exclusive JSON/CSV export.
 
-See the [optimization observation contract](docs/geo-opt-contract.md) and
+See [optimization observation contract](docs/geo-opt-contract.md) and
 [exchange schema](docs/schema.md).
 
 ### Structure reading and export
@@ -98,10 +97,10 @@ spin, periodicity, and solver. It is not a full Multiwfn port.
 | Hybrid DFT | Six direct-HFX profiles: PBE0, HSE06, B3LYP, BHandHLYP, M06-2X, and PBEh. ADMM and RI-HFX are opt-in for PBE0/HSE06; combined ADMM + RI-HFX and explicit ADMMS have narrower isolated PBE0 scope. RI-HFX remains experimental. |
 | GFN-xTB | GFN0, GFN1, and GFN2, with model-specific target-version limits; GFN2 requires a tblite build assertion |
 | Basis selection | Classic MOLOPT and UCL pseudopotential bases, paired UZH-PBE, and GAPW all-electron choices; actual library checks are distinct from catalog-only templates |
-| State and constraints | Charge and multiplicity, explicit DFT+U, collinear magnetic initial states (not fixed moments), and explicit 1-based fixed-atom selections in supported tasks |
+| State, SCF, and constraints | Charge/multiplicity, explicit DFT+U, collinear magnetic initial states (not fixed moments), explicit 1-based fixed atoms, explicit `--poisson-solver` (`PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`), `EPS_DEFAULT`, OT `OUTER_SCF` toggle, diagonalization density mixing (`DIRECT_P_MIXING`/`BROYDEN_MIXING`/`PULAY_MIXING`/`NEW_PULAY_MIXING`/`KERKER_MIXING`), smearing (`FERMI_DIRAC` [K], `GAUSSIAN`/`METHFESSEL_PAXTON`/`MARZARI_VANDERBILT` [eV]), and independent WFN/MOTION restart write, backup, and `SCF_GUESS`/`WFN_RESTART_FILE_NAME` controls |
 | Density-difference preparation (CDD) | Whole/A/B single-point inputs and an atom-mapping CSV, with optional bundle JSON; explicit fragment states and all-new output paths are required |
 | Vibrations | Bounded isolated molecular and periodic surface partial-Hessian inputs for target CP2K 2026.2; the surface path requires explicit fixed atoms and at least one active atom, not full periodic phonons |
-| CUBE requests | Electron/spin density and opt-in native potential/frontier orbitals; potential and orbital requests are limited to target-2026.2 GPW at Gamma |
+| CUBE and population requests | Electron/spin density, opt-in target-2026.2 GPW Gamma native potential/frontier orbitals, and opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi (`--libvori-available`) population print blocks |
 
 Use explicit `--periodic` for plain XYZ. Use `--data-dir` or explicit data files
 where supported to verify selected library entries and record hashes. Build
@@ -130,22 +129,27 @@ Matching grids do not establish matching reference states, and difference integr
 are not fragment net charge transfer or charge partitioning. See the
 [CUBE guide](docs/cube.md) and [MO/ESP contract](docs/cube-mo-esp-contract.md).
 
-### Vibrational observations and Shermo thermochemistry
+### Vibrational observations, IR spectra, and thermochemistry
 
-`vibration` reads supported CP2K 2026.2 molecular and periodic partial-Hessian
-normal-mode tables. It preserves signed frequencies in cm^-1 and reports
-incomplete evidence without inventing values. Use explicit 1-based `--segment`
-and `--block` selections when output is ambiguous.
+- `vibration` reads supported CP2K 2026.2 molecular and periodic partial-Hessian
+  normal-mode tables, preserving signed frequencies (`cm^-1`) and any printed
+  `VIB|IR int (KM/Mole)` intensities (distinguishing unprinted `null` from
+  explicit `0.0`). Use explicit 1-based `--segment` and `--block` when
+  ambiguous.
+- `ir-spectrum` broadens observed CP2K IR intensities with area-normalized
+  Lorentzian or Gaussian kernels to exclusive CSV + schema `0.1.0` JSON and
+  optional Matplotlib PNG (`--plot-png`, exit `6` if Matplotlib is absent). It
+  never fabricates missing intensities.
+- `thermochemistry` defaults to the pure-Python stdlib **built-in RRHO and
+  quasi-harmonic (`grimme` / `truhlar`) backend** (`--backend builtin`) for
+  `ideal-gas` and `vibrational-only` models, aligned with Shermo 2.6.2
+  conventions. Passing `--shermo /path/to/Shermo` selects the external Shermo
+  2.6.2 adapter, and `shermo-read` imports existing Shermo stdout without
+  running it. Both backends enforce the same reference XYZ, explicit mass,
+  multiplicity, periodicity, active-atom, and single-point smearing gates.
 
-`thermochemistry` explicitly invokes a trusted, external Shermo 2.6.2 executable
-for ideal-gas (`imode=0`) or surface vibrational-only (`imode=1`) thermochemistry.
-Supply the matching reference XYZ frame, masses, and multiplicity. The surface
-model also requires explicit active atoms and independent full-system single-point
-energy; it does not add gas-phase translation or rotation. `shermo-read` imports
-existing supported Shermo stdout for either mode without running it. No Shermo
-binary or internal thermochemistry algorithm is bundled. See the
-[vibrational results](docs/vibration-results-contract.md) and
-[Shermo thermochemistry](docs/shermo-thermochemistry.md) contracts.
+See [vibrational results](docs/vibration-results-contract.md) and
+[thermochemistry](docs/shermo-thermochemistry.md).
 
 ### Optional companion viewer
 
@@ -162,21 +166,22 @@ CUBEs require spatial and atom alignment in the viewer; a PNG does not reproduce
 quantitative ESP surface statistics. See the
 [viewer bridge contract](docs/cube-mo-esp-contract.md#5-companion-viewer-bridge-and-headless-png-contract).
 
-### Optional local MCP server (AGENT-1/AGENT-2)
+### Optional local MCP server
 
 With `cp2kkit[mcp]` installed on Linux, `cp2kkit-mcp --workspace /canonical/path/to/runs`
-starts a strictly read-only local stdio server (`tool-contract 1.1.0`) exposing
-seven tools over shared domain logic: `cp2kkit_discover`, `cp2kkit_parse_output`,
-`cp2kkit_assess_quality`, `cp2kkit_inspect_structure`, `cp2kkit_parse_vibration`,
-`cp2kkit_check_cube`, and zero-write `cp2kkit_preview_input`. Pass
+starts a strictly read-only local stdio server (`tool-contract 1.2.0`) exposing
+**nine** read-only tools over shared domain logic: `cp2kkit_discover`,
+`cp2kkit_parse_output`, `cp2kkit_assess_quality`, `cp2kkit_inspect_structure`,
+`cp2kkit_parse_vibration`, `cp2kkit_check_cube`, `cp2kkit_parse_populations`,
+`cp2kkit_compute_thermochemistry`, and zero-write `cp2kkit_preview_input`. Pass
 `--allow-publish` to also advertise exclusive new-file publication via
 `cp2kkit_publish_input` (never overwriting existing targets), and optionally pin
 read-only CP2K libraries with `--cp2k-data-dir`. The server pins roots via
 `dir_fd`/`O_NOFOLLOW`, rejects symlinks/non-regular/multi-hard-link files and
-parent traversal, enforces fixed byte/line/segment/voxel/frame/timeout budgets
-in an isolated worker, and redacts raw log lines and absolute host paths. It
-never overwrites or deletes files and never executes CP2K/Shermo/viewer
-commands. Missing `mcp` exits `6`. See the [Agent MCP contract](docs/agent-mcp-contract.md).
+parent traversal, enforces fixed byte/line/table/voxel/timeout budgets in an
+isolated worker, and redacts raw log lines and host paths. It never overwrites
+or deletes files or runs CP2K/Shermo/viewer binaries. Missing `mcp` exits `6`.
+See [Agent MCP contract](docs/agent-mcp-contract.md).
 
 ## Interactive TUI and CLI reference
 
@@ -191,9 +196,9 @@ stdout**; use explicit subcommands for pipes and automation. Rich is optional;
 | 2 | Structure details |
 | 3 | Export structure |
 | 4 | Generate CP2K input |
-| 5 | Output analysis: quality, parse/export, plots, trajectory matching |
+| 5 | Output analysis: quality, parse/export, plots, trajectory matching, atomic populations |
 | 6 | CUBE analysis: check, subtract, planar, MO, ESP |
-| 7 | Vibrational analysis; `s` opens the Shermo workflow |
+| 7 | Vibrational analysis (`t` built-in thermochemistry, `i` IR spectrum, `s` external Shermo) |
 
 Entries 5-7 do not require a loaded structure. Application-main `0` or `q` exits;
 ordinary submenus use `0`/`back` to return. Ctrl+C cancels back to main or exits
@@ -223,6 +228,7 @@ cp2kkit parse /path/to/run --project water -o parsed.json
 cp2kkit report water.out --strict -o quality.json
 cp2kkit plot opt.out --kind convergence -o convergence.png
 cp2kkit match-trajectory opt.out positions.xyz --strict
+cp2kkit populations water-pop.out --last --strict -o charges.json
 
 cp2kkit export-structure water.restart -o water.extxyz
 cp2kkit generate-input water.xyz -o water-opt.inp --periodic NONE \
@@ -235,14 +241,13 @@ cp2kkit cube-mo homo.cube -o homo.json --render-png homo.png
 cp2kkit cube-esp water-v_hartree-1_0.cube --density-cube water-density.cube -o esp.json
 
 cp2kkit vibration water-freq.out --segment 1 --block 1 --format csv -o modes.csv
-# Invoke Shermo explicitly; supply the matching single-point energy output
-# (same reference geometry and electronic state), masses, and reference. Without
-# --energy-output, the molecular path requires a unique usable native vibration
-# footer, which cp2kkit-generated vibration inputs disable with THERMOCHEMISTRY F.
-cp2kkit thermochemistry water-freq.out --shermo /path/to/Shermo \
+cp2kkit ir-spectrum water-freq.out --lineshape lorentzian --fwhm 20 -o ir.png --plot-png
+# Built-in pure-Python thermochemistry (default; omit --shermo, or pass --shermo PATH
+# for external Shermo 2.6.2). Supply the matching single-point output when needed.
+cp2kkit thermochemistry water-freq.out \
   --energy-output water-sp.out --geometry water.xyz --frame 0 \
-  --masses-amu 15.994915 1.007825 1.007825 \
-  --multiplicity 1 --confirm-reference -o water-thermo.json
+  --element-masses O=15.994915 H=1.007825 --multiplicity 1 \
+  --symmetry-number 2 --confirm-reference -o water-thermo.json
 cp2kkit shermo-read shermo.log -o thermo.json
 cp2kkit view water.extxyz
 ```
@@ -296,7 +301,7 @@ results to stdout. Diagnostics go to stderr.
 | Input preparation | [Input generation](docs/input-generation.md), [basis selection](docs/basis-selection.md), [menu numbering](docs/menu-numbering-draft.md), [vibration input contract](docs/vibration-contract.md) |
 | Output and structures | [Optimization observations and trajectory matching](docs/geo-opt-contract.md) |
 | CUBE fields and viewer | [CUBE guide](docs/cube.md), [MO/ESP and viewer contract](docs/cube-mo-esp-contract.md) |
-| Frequencies and thermochemistry | [Vibrational observations](docs/vibration-results-contract.md), [Shermo thermochemistry](docs/shermo-thermochemistry.md) |
+| Frequencies, IR, and thermochemistry | [Vibrational observations and IR spectra](docs/vibration-results-contract.md), [Thermochemistry (built-in & Shermo)](docs/shermo-thermochemistry.md) |
 | Development status and prior work | [Roadmap](docs/roadmap.md), [history and closeouts](docs/history/README.md), [changelog](CHANGELOG.md) |
 | Provenance | [Third-party notices](THIRD_PARTY_NOTICES.md), [fixture provenance](tests/fixtures/README.md) |
 

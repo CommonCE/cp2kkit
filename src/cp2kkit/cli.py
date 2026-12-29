@@ -147,15 +147,18 @@ def build_parser():
     vibration.add_argument('--viewer', help='Explicit cp2kkit-viewer executable path (used with --view)')
     vibration.add_argument('-o', '--output', help='Exclusive new file; default writes to stdout')
     vibration.add_argument('--strict', action='store_true', help='Exit 7 if textual checks do not pass')
-    thermo = sub.add_parser('thermochemistry', help='Explicitly run local Shermo 2.6.2 on CP2K molecular or surface-selected modes')
+    thermo = sub.add_parser('thermochemistry',
+                            help='Compute built-in pure-Python RRHO/Grimme/Truhlar thermochemistry (default) or run local Shermo 2.6.2 (--shermo)')
     thermo.add_argument('path', help='CP2K vibrational output file')
-    thermo.add_argument('--shermo', required=True, help='Path to the trusted Shermo executable')
+    thermo.add_argument('--backend', choices=('builtin', 'shermo'), default=None,
+                        help='Thermochemistry backend (default: shermo when --shermo is supplied, otherwise builtin)')
+    thermo.add_argument('--shermo', default=None, help='Path to the trusted external Shermo 2.6.2 executable (selects shermo backend)')
     thermo.add_argument('--geometry', required=True, help='XYZ file containing the actual reference geometry')
     thermo.add_argument('--frame', type=int, required=True, help='Explicit zero-based XYZ frame')
     thermo.add_argument('--segment', type=int, help='1-based CP2K segment')
     thermo.add_argument('--block', type=int, help='1-based CP2K mode block')
     thermo.add_argument('--thermo-model', choices=('ideal-gas', 'vibrational-only'), default='ideal-gas',
-                        help='Shermo model: ideal-gas (imode=0, default) or vibrational-only (imode=1 for surface modes)')
+                        help='Thermal model: ideal-gas (default) or vibrational-only (for surface partial-Hessian modes)')
     thermo.add_argument('--active-atoms', type=parse_fixed_atoms,
                         help='Required for vibrational-only: 1-based active Hessian atom indices/ranges in full XYZ (e.g. 181-183)')
     thermo.add_argument('--energy-output', help='Use electronic energy from this separate CP2K single-point output (required for vibrational-only)')
@@ -170,10 +173,33 @@ def build_parser():
     thermo.add_argument('--temperature-k', type=float, default=298.15)
     thermo.add_argument('--pressure-atm', type=float, default=1.0)
     thermo.add_argument('--frequency-scale', type=float, default=1.0, help='Shared ZPE/U/S/CV factor (default 1)')
-    thermo.add_argument('--low-frequency', choices=('harmonic', 'grimme'), default=None,
-                        help='Low-frequency treatment (default: grimme for ideal-gas, harmonic for vibrational-only)')
-    thermo.add_argument('--timeout', type=float, default=30, help='Shermo timeout in seconds (default 30)')
+    thermo.add_argument('--scale-zpe', type=float, default=None, help='Built-in backend: override ZPE frequency scale factor')
+    thermo.add_argument('--scale-heat', type=float, default=None, help='Built-in backend: override thermal U(T)-U(0) frequency scale factor')
+    thermo.add_argument('--scale-s', type=float, default=None, help='Built-in backend: override entropy S(T) frequency scale factor')
+    thermo.add_argument('--scale-cv', type=float, default=None, help='Built-in backend: override CV frequency scale factor')
+    thermo.add_argument('--low-frequency', choices=('harmonic', 'grimme', 'truhlar'), default=None,
+                        help='Low-frequency treatment (default: grimme for ideal-gas, harmonic for vibrational-only; truhlar requires builtin)')
+    thermo.add_argument('--low-frequency-cutoff', type=float, default=None,
+                        help='Built-in backend: quasi-harmonic cutoff omega0 [cm^-1] (default 100)')
+    thermo.add_argument('--grimme-b-av', type=float, default=None,
+                        help='Built-in backend: Grimme average molecular moment of inertia B_av [kg*m^2] (default 1e-44)')
+    thermo.add_argument('--symmetry-number', type=int, default=None,
+                        help='Built-in backend (ideal-gas): explicit rotational symmetry number sigma (default 1)')
+    thermo.add_argument('--timeout', type=float, default=30, help='External Shermo timeout in seconds (default 30)')
     thermo.add_argument('-o', '--output', help='Exclusive new JSON file; default stdout')
+    ir_cmd = sub.add_parser('ir-spectrum', help='Broaden observed CP2K IR intensities (Lorentzian/Gaussian) and optionally plot PNG')
+    ir_cmd.add_argument('path', help='CP2K vibrational output file containing VIB|IR int (KM/Mole)')
+    ir_cmd.add_argument('--segment', type=int, help='1-based CP2K segment')
+    ir_cmd.add_argument('--block', type=int, help='1-based CP2K mode block')
+    ir_cmd.add_argument('--lineshape', choices=('lorentzian', 'gaussian'), default='lorentzian')
+    ir_cmd.add_argument('--fwhm', type=float, default=20.0, help='Full width at half maximum [cm^-1] (default 20)')
+    ir_cmd.add_argument('--frequency-scale', type=float, default=1.0, help='Wavenumber scale factor (default 1)')
+    ir_cmd.add_argument('--range', type=float, nargs=2, metavar=('XMIN', 'XMAX'), default=(400.0, 4000.0),
+                        help='Wavenumber window [cm^-1] (default 400 4000)')
+    ir_cmd.add_argument('--points', type=int, default=1801, help='Grid point count (default 1801)')
+    ir_cmd.add_argument('--zero-threshold-cm-1', type=float, default=0.0, help='Exclude modes <= threshold [cm^-1]')
+    ir_cmd.add_argument('--plot-png', action='store_true', help='Also render a Matplotlib PNG (requires optional cp2kkit[plot])')
+    ir_cmd.add_argument('-o', '--output', help='Exclusive new output path (.csv, .json, or .png); omitted prints JSON metadata to stdout')
     shermo = sub.add_parser('shermo-read', help='Read existing supported Shermo 2.6.2 stdout (imode=0 or imode=1) without running it')
     shermo.add_argument('path')
     shermo.add_argument('-o', '--output', help='Exclusive new JSON file; default stdout')
@@ -268,15 +294,47 @@ def build_parser():
     gen.add_argument("--cutoff", type=float, default=400.0, help="Ry")
     gen.add_argument("--rel-cutoff", type=float, default=55.0, help="Ry")
     gen.add_argument("--eps-scf", type=float, help="Auto: 1e-8 for vibration, 1e-6 otherwise; vibration requires <=1e-8")
+    gen.add_argument("--eps-default", type=float, help="QS EPS_DEFAULT (auto: 1e-10 ENERGY, 1e-12 OPT, 1e-14 VIB)")
     gen.add_argument("--vibration-displacement-bohr", type=float,
                      help="VIBRATIONAL_ANALYSIS finite-difference DX [bohr], finite and >0; auto: 0.01")
     gen.add_argument("--max-scf", type=int, help="Default: OT inner 25; diagonalization 128")
     gen.add_argument("--ot-algorithm", type=str.upper, choices=("IRAC", "STRICT"),
                      help="OT only: always emitted; default IRAC for every AE basis, STRICT for PP; explicit choice overrides")
+    gen.add_argument("--outer-scf", action=argparse.BooleanOptionalAction, default=True,
+                     help="Enable/disable &OUTER_SCF for OT (default on)")
     gen.add_argument("--max-outer-scf", type=int, default=20, help="OT outer SCF limit")
+    from .scf_settings import MIXING_METHODS, SMEARING_METHODS
+    gen.add_argument("--mixing-method", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*MIXING_METHODS, None), metavar="{" + ",".join(MIXING_METHODS) + "}",
+                     help="Diagonalization density-mixing method (default BROYDEN_MIXING; NEW_PULAY_MIXING requires target 2026.2)")
+    gen.add_argument("--mixing-alpha", type=float, help="Density-mixing ALPHA in (0, 1] (diag only; default 0.4)")
+    gen.add_argument("--mixing-beta", type=float, help="Density-mixing Kerker damping BETA [bohr^-1] (diag only)")
+    gen.add_argument("--mixing-nbuffer", type=int, help="Density-mixing history length NBUFFER/NBROYDEN (diag only)")
+    gen.add_argument("--mixing-qk", type=float, help="NEW_PULAY_MIXING QK [bohr^-1] (target 2026.2)")
+    gen.add_argument("--mixing-qkappa", type=float, help="NEW_PULAY_MIXING QKAPPA [bohr^-1] (target 2026.2)")
+    gen.add_argument("--mixing-qm", type=float, help="NEW_PULAY_MIXING QM [bohr^-1] (target 2026.2)")
     gen.add_argument("--kpoints", type=int, nargs=3, default=(1, 1, 1), metavar=("NX", "NY", "NZ"))
     gen.add_argument("--smearing", type=float, help="Fermi-Dirac electronic temperature (K); requires diag")
+    gen.add_argument("--smearing-method", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*SMEARING_METHODS, None), metavar="{" + ",".join(SMEARING_METHODS) + "}",
+                     help="Smearing distribution (FERMI_DIRAC uses --smearing [K]; GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT use --smearing-sigma [eV])")
+    gen.add_argument("--smearing-sigma", type=float,
+                     help="Smearing width SIGMA [eV] for GAUSSIAN, METHFESSEL_PAXTON, or MARZARI_VANDERBILT (target 2026.2; requires diag)")
     gen.add_argument("--added-mos", type=int, help="Auto: max(30, NINT(atom_count/2)) with diag+smearing, otherwise 0")
+    from .restart_settings import SCF_GUESS_CHOICES
+    gen.add_argument("--wfn-restart-write", action=argparse.BooleanOptionalAction, default=True,
+                     help="Enable/disable SCF/PRINT/RESTART wavefunction writing (default on)")
+    gen.add_argument("--wfn-restart-backup-copies", type=int, default=0,
+                     help="SCF/PRINT/RESTART BACKUP_COPIES (>=0, default 0)")
+    gen.add_argument("--motion-restart-write", action=argparse.BooleanOptionalAction, default=True,
+                     help="Enable/disable MOTION/PRINT/RESTART writing for optimization tasks (default on)")
+    gen.add_argument("--motion-restart-backup-copies", type=int, default=0,
+                     help="MOTION/PRINT/RESTART BACKUP_COPIES (>=0, default 0)")
+    gen.add_argument("--scf-guess", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*SCF_GUESS_CHOICES, None), metavar="{" + ",".join(SCF_GUESS_CHOICES) + "}",
+                     help="Explicit SCF_GUESS (ATOMIC/RESTART/MOPAC/CORE/RANDOM); default omits SCF_GUESS")
+    gen.add_argument("--wfn-restart-file",
+                     help="Explicit WFN_RESTART_FILE_NAME (requires --scf-guess RESTART; never opened or modified by cp2kkit)")
     gen.add_argument("--optimizer", type=str.upper, choices=["BFGS", "LBFGS", "CG"], default="BFGS")
     gen.add_argument("--density-difference", action="store_true", help="ENERGY GPW: exclusive whole/A/B density-input bundle and atom map")
     gen.add_argument("--fragment-a-indices", type=parse_fixed_atoms, default="off", help="1-based whole-system indices/ranges; B is the complement")
@@ -304,6 +362,36 @@ def build_parser():
     gen.add_argument("--mo-nhomo", type=int, default=1, help="Occupied orbitals per spin, counted back from HOMO (default 1; >=0)")
     gen.add_argument("--mo-nlumo", type=int, default=1, help="Virtual orbitals per spin from LUMO (default 1; >=0); diag requires enough --added-mos")
     gen.add_argument("--cube-stride", type=int, nargs=3, metavar=("NX", "NY", "NZ"), help="Shared positive CUBE grid increments; effective default 1 1 1 with any CUBE output; not a convergence guarantee")
+    from .population import HIRSHFELD_REFERENCE_CHARGES, HIRSHFELD_SHAPE_FUNCTIONS, VORONOI_RADII_CHOICES
+    gen.add_argument("--mulliken", action="store_true", help="Enable FORCE_EVAL/DFT/PRINT/MULLIKEN population analysis")
+    gen.add_argument("--lowdin", action="store_true", help="Enable FORCE_EVAL/DFT/PRINT/LOWDIN population analysis")
+    gen.add_argument("--hirshfeld", action="store_true", help="Enable FORCE_EVAL/DFT/PRINT/HIRSHFELD charges")
+    gen.add_argument("--hirshfeld-self-consistent", action="store_true",
+                     help="Enable HIRSHFELD/SELF_CONSISTENT (CP2K full-shape scaling, not original Hirshfeld-I; requires --hirshfeld)")
+    gen.add_argument("--hirshfeld-shape-function", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*HIRSHFELD_SHAPE_FUNCTIONS, None), metavar="{" + ",".join(HIRSHFELD_SHAPE_FUNCTIONS) + "}",
+                     help="HIRSHFELD SHAPE_FUNCTION (auto: GAUSSIAN; or DENSITY)")
+    gen.add_argument("--hirshfeld-reference-charge", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*HIRSHFELD_REFERENCE_CHARGES, None), metavar="{" + ",".join(HIRSHFELD_REFERENCE_CHARGES) + "}",
+                     help="HIRSHFELD REFERENCE_CHARGE (auto: ATOMIC; or MULLIKEN)")
+    gen.add_argument("--voronoi", action="store_true",
+                     help="2026.2 LibVori: enable FORCE_EVAL/DFT/PRINT/VORONOI (writes *.voronoi; requires --libvori-available)")
+    gen.add_argument("--voronoi-radii", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*VORONOI_RADII_CHOICES, None), metavar="{" + ",".join(VORONOI_RADII_CHOICES) + "}",
+                     help="VORONOI_RADII convention (auto: VDW; UNITY/VDW/COVALENT)")
+    gen.add_argument("--libvori-available", action="store_true",
+                     help="Explicitly confirm target CP2K build includes LibVori (never probed)")
+    from .population_results import POPULATION_METHODS
+    pop_cmd = sub.add_parser("populations", help="Parse CP2K Mulliken/Lowdin/Hirshfeld (.out) or LibVori (.voronoi) tables")
+    pop_cmd.add_argument("path", help="CP2K .out/.log or LibVori .voronoi file")
+    pop_cmd.add_argument("--method", type=str.lower, choices=POPULATION_METHODS,
+                         help="Filter to one population method")
+    pop_cmd.add_argument("--segment", type=int, help="1-based program segment index")
+    pop_cmd.add_argument("--last", action="store_true", dest="last_only",
+                         help="Keep only the final occurrence per (segment, method), useful for optimization outputs")
+    pop_cmd.add_argument("--format", choices=["json", "csv"], default="json")
+    pop_cmd.add_argument("--strict", action="store_true", help="Exit 7 if any parsed population table is incomplete")
+    pop_cmd.add_argument("-o", "--output", help="Write to a new file instead of stdout")
     cube_help = {
         'cube-check': 'Validate scalar CUBE and report grid/integrals',
         'cube-diff': 'Subtract aligned fragment densities from the first CUBE; no registration/interpolation',
@@ -599,6 +687,19 @@ def _match_trajectory_command(args):
 def execute(args):
     if args.command == 'match-trajectory':
         return _match_trajectory_command(args)
+    if args.command == 'populations':
+        from .population_results import export_population, parse_population, write_population
+        report = parse_population(args.path, method=args.method, segment=args.segment, last_only=args.last_only)
+        if args.output:
+            export_population(args.output, report, args.format)
+        else:
+            write_population(sys.stdout, report, args.format)
+        for warning in report.warnings:
+            print(f'WARNING: {warning}', file=sys.stderr)
+        for table in report.tables:
+            for warning in table.warnings:
+                print(f'WARNING: [{table.method} seg {table.segment} #{table.occurrence}] {warning}', file=sys.stderr)
+        return 7 if args.strict and not report.all_complete else 0
     if args.command == 'view':
         if args.render_png is not None:
             args.render_png = Path(args.render_png).expanduser()
@@ -611,22 +712,86 @@ def execute(args):
         return _cube_esp_command(args)
     if args.command in {'thermochemistry', 'shermo-read'}:
         from .thermochemistry import parse_element_masses, read_shermo, run_shermo
+        from .thermo_builtin import run_builtin_thermochemistry
         if args.output and os.path.lexists(args.output):
             raise OutputExists(f'Refusing to overwrite: {args.output}')
         if args.command == 'shermo-read':
             data = read_shermo(args.path)
         else:
+            backend = args.backend or ('shermo' if args.shermo else 'builtin')
+            if backend == 'shermo' and not args.shermo:
+                raise KitError('--backend shermo requires --shermo PATH')
+            if backend == 'builtin' and args.shermo:
+                raise KitError('--shermo cannot be combined with --backend builtin; omit --backend or pass --backend shermo')
             element_masses = parse_element_masses(args.element_masses) if args.element_masses else None
-            data = run_shermo(args.path, args.geometry, executable=args.shermo, frame=args.frame,
-                              masses_amu=args.masses_amu, element_masses=element_masses,
-                              multiplicity=args.multiplicity, confirm_reference=args.confirm_reference,
-                              segment=args.segment, block=args.block, temperature=args.temperature_k,
-                              pressure=args.pressure_atm, scale=args.frequency_scale,
-                              low_frequency=args.low_frequency, timeout=args.timeout,
-                              energy_output=args.energy_output, energy_segment=args.energy_segment,
-                              thermo_model=args.thermo_model, active_atoms=args.active_atoms)
+            if backend == 'shermo':
+                if args.low_frequency == 'truhlar':
+                    raise KitError('--low-frequency truhlar is supported by --backend builtin, not external Shermo')
+                if (args.symmetry_number is not None
+                        or args.low_frequency_cutoff is not None
+                        or args.grimme_b_av is not None
+                        or any(v is not None for v in (args.scale_zpe, args.scale_heat, args.scale_s, args.scale_cv))):
+                    raise KitError(
+                        '--symmetry-number, --low-frequency-cutoff, --grimme-b-av, and individual --scale-* '
+                        'overrides are for --backend builtin'
+                    )
+                data = run_shermo(args.path, args.geometry, executable=args.shermo, frame=args.frame,
+                                  masses_amu=args.masses_amu, element_masses=element_masses,
+                                  multiplicity=args.multiplicity, confirm_reference=args.confirm_reference,
+                                  segment=args.segment, block=args.block, temperature=args.temperature_k,
+                                  pressure=args.pressure_atm, scale=args.frequency_scale,
+                                  low_frequency=args.low_frequency, timeout=args.timeout,
+                                  energy_output=args.energy_output, energy_segment=args.energy_segment,
+                                  thermo_model=args.thermo_model, active_atoms=args.active_atoms)
+            else:
+                from .thermo_builtin import DEFAULT_GRIMME_B_AV_KG_M2, DEFAULT_LOW_FREQ_CUTOFF_CM_1
+                data = run_builtin_thermochemistry(
+                    args.path, args.geometry, frame=args.frame,
+                    masses_amu=args.masses_amu, element_masses=element_masses,
+                    multiplicity=args.multiplicity, confirm_reference=args.confirm_reference,
+                    segment=args.segment, block=args.block, temperature=args.temperature_k,
+                    pressure=args.pressure_atm, scale=args.frequency_scale,
+                    scale_zpe=args.scale_zpe, scale_heat=args.scale_heat,
+                    scale_s=args.scale_s, scale_cv=args.scale_cv,
+                    low_frequency=args.low_frequency,
+                    low_frequency_cutoff_cm_1=(
+                        DEFAULT_LOW_FREQ_CUTOFF_CM_1 if args.low_frequency_cutoff is None else args.low_frequency_cutoff
+                    ),
+                    grimme_b_av_kg_m2=(
+                        DEFAULT_GRIMME_B_AV_KG_M2 if args.grimme_b_av is None else args.grimme_b_av
+                    ),
+                    symmetry_number=args.symmetry_number,
+                    energy_output=args.energy_output, energy_segment=args.energy_segment,
+                    thermo_model=args.thermo_model, active_atoms=args.active_atoms,
+                )
         emit(data, args.output)
         for warning in data.get('warnings', ()):
+            print(f'WARNING: {warning}', file=sys.stderr)
+        return 0
+    if args.command == 'ir-spectrum':
+        from .ir_spectrum import compute_ir_spectrum, export_ir_spectrum
+        from .vibration_results import parse_vibration
+        report = parse_vibration(args.path, segment=args.segment, block=args.block)
+        spectrum = compute_ir_spectrum(
+            report,
+            lineshape=args.lineshape,
+            fwhm_cm_1=args.fwhm,
+            scale=args.frequency_scale,
+            x_min_cm_1=args.range[0],
+            x_max_cm_1=args.range[1],
+            points=args.points,
+            zero_threshold_cm_1=args.zero_threshold_cm_1,
+        )
+        if args.output:
+            written = export_ir_spectrum(args.output, spectrum, plot_png=args.plot_png)
+            print('Wrote ' + ', '.join(map(str, written)), file=sys.stderr)
+        else:
+            if args.plot_png:
+                raise KitError('--plot-png requires -o/--output PATH')
+            meta = {k: v for k, v in spectrum.items()
+                    if k not in {'grid_cm_1', 'intensity_km_mol_per_cm_1', 'relative_intensity'}}
+            emit(meta, None)
+        for warning in spectrum.get('warnings', ()):
             print(f'WARNING: {warning}', file=sys.stderr)
         return 0
     if args.command == 'vibration':

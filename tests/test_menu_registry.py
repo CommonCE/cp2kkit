@@ -82,7 +82,7 @@ class MenuRegistryTests(unittest.TestCase):
                 self.assertIs(BY_TOKEN[str(token)], entry)
         self.assertEqual(BY_TOKEN['112'].field, 'dft_plus_u')
         self.assertEqual(BY_TOKEN['341'].field, 'added_mos')
-        for number in ('105', '124', '125', '132', '133', '700', '900', '1000', '304', '604'):
+        for number in ('105', '124', '125', '132', '133', '700', '900', '1000', '305', '604'):
             self.assertNotIn(number, BY_TOKEN)
 
     def test_direct_edit_does_not_open_category_and_parameter_number_is_literal(self):

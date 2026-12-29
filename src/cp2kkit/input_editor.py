@@ -318,6 +318,75 @@ def edit_entry(menu, values, entry):
             values['admm_variant'] = menu.edit(FIELDS['admm_variant'], values['admm_variant'], values)
         if values['admm'] or values['admm_purification'] is not None:
             values['admm_purification'] = menu.edit(FIELDS['admm_purification'], values['admm_purification'], values)
+    elif entry.editor == 'mixing':
+        from .scf_settings import BETA_MIXING_METHODS, NBUFFER_MIXING_METHODS
+        method = values.get('mixing_method') or 'BROYDEN_MIXING'
+        menu.show(f'Density-mixing parameters for {method} (auto restores default/omitted values).')
+        values['mixing_alpha'] = menu.edit(FIELDS['mixing_alpha'], values['mixing_alpha'], values)
+        if method in BETA_MIXING_METHODS or values.get('mixing_beta') is not None:
+            values['mixing_beta'] = menu.edit(FIELDS['mixing_beta'], values['mixing_beta'], values)
+        if method in NBUFFER_MIXING_METHODS or values.get('mixing_nbuffer') is not None:
+            values['mixing_nbuffer'] = menu.edit(FIELDS['mixing_nbuffer'], values['mixing_nbuffer'], values)
+        if method == 'NEW_PULAY_MIXING' or any(values.get(k) is not None for k in ('mixing_qk', 'mixing_qkappa', 'mixing_qm')):
+            for q_name in ('mixing_qk', 'mixing_qkappa', 'mixing_qm'):
+                values[q_name] = menu.edit(FIELDS[q_name], values[q_name], values)
+    elif entry.editor == 'smearing':
+        from .scf_settings import SMEARING_METHODS
+        menu.show('Smearing: enter temperature [K] for FERMI_DIRAC, method name '
+                  '(FERMI_DIRAC/GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT), or auto to disable.')
+        while True:
+            raw = menu.ask(f"Current [{field_display(FIELDS['smearing'], values)}]; Enter keeps; back returns: ")
+            if not raw or raw.lower() == 'back':
+                return
+            if raw.lower() == 'auto':
+                values.update(smearing=None, smearing_method=None, smearing_sigma=None)
+                return
+            matched = next((m for m in SMEARING_METHODS if raw.casefold() == m.casefold()), None)
+            if matched is not None:
+                if matched == 'FERMI_DIRAC':
+                    temp = menu.edit(FIELDS['smearing'], values['smearing'], values)
+                    values.update(smearing=temp, smearing_method='FERMI_DIRAC' if temp is not None else None, smearing_sigma=None)
+                else:
+                    sigma = menu.edit(FIELDS['smearing_sigma'], values['smearing_sigma'], values)
+                    values.update(smearing=None, smearing_method=matched if sigma is not None else None, smearing_sigma=sigma)
+                return
+            try:
+                temp = parse_value(FIELDS['smearing'], raw)
+                values.update(smearing=temp, smearing_method=None, smearing_sigma=None)
+                return
+            except ValueError as exc:
+                menu.show(f'Invalid input: {exc}')
+    elif entry.editor == 'wfn_restart':
+        menu.show('SCF_GUESS controls wavefunction reading (independent of writing 520 and backup count 521). '
+                  'WFN_RESTART_FILE_NAME is emitted verbatim without opening or checking the file.')
+        values['scf_guess'] = menu.edit(FIELDS['scf_guess'], values['scf_guess'], values)
+        if values['scf_guess'] == 'RESTART' or values.get('wfn_restart_file') is not None:
+            values['wfn_restart_file'] = menu.edit(FIELDS['wfn_restart_file'], values['wfn_restart_file'], values)
+    elif entry.editor == 'population':
+        menu.show('Atomic population analysis under FORCE_EVAL/DFT/PRINT. '
+                  'CP2K HIRSHFELD/SELF_CONSISTENT scales the full shape function (not original Hirshfeld-I); '
+                  'molecular RESP is omitted. Voronoi requires a LibVori-enabled CP2K 2026.2 build.')
+        values['mulliken'] = menu.edit(FIELDS['mulliken'], values['mulliken'], values)
+        values['lowdin'] = menu.edit(FIELDS['lowdin'], values['lowdin'], values)
+        values['hirshfeld'] = menu.edit(FIELDS['hirshfeld'], values['hirshfeld'], values)
+        if values['hirshfeld']:
+            values['hirshfeld_self_consistent'] = menu.edit(
+                FIELDS['hirshfeld_self_consistent'], values['hirshfeld_self_consistent'], values)
+            values['hirshfeld_shape_function'] = menu.edit(
+                FIELDS['hirshfeld_shape_function'], values['hirshfeld_shape_function'], values)
+            values['hirshfeld_reference_charge'] = menu.edit(
+                FIELDS['hirshfeld_reference_charge'], values['hirshfeld_reference_charge'], values)
+        else:
+            values.update(hirshfeld_self_consistent=False, hirshfeld_shape_function=None,
+                          hirshfeld_reference_charge=None)
+        values['voronoi'] = menu.edit(FIELDS['voronoi'], values['voronoi'], values)
+        if values['voronoi']:
+            values['libvori_available'] = menu.edit(
+                FIELDS['libvori_available'], values['libvori_available'], values)
+            values['voronoi_radii'] = menu.edit(
+                FIELDS['voronoi_radii'], values['voronoi_radii'], values)
+        else:
+            values.update(voronoi_radii=None)
     elif entry.editor == 'source':
         edit_source(menu, values, entry.field)
     elif entry.editor in {'custom_basis', 'custom_potential'}:

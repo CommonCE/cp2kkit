@@ -38,7 +38,8 @@ ANALYSIS_GROUPS = {
     'output_analysis': ('Output analysis', (('quality', 'Quality report'),
                                             ('parse', 'Parse & export output'),
                                             ('plot', 'Plot energy / SCF / convergence'),
-                                            ('match_trajectory', 'Match trajectory to output'))),
+                                            ('match_trajectory', 'Match trajectory to output'),
+                                            ('populations', 'Atomic population charges (.out / .voronoi)'))),
     'cube_analysis': ('CUBE analysis', (('cube_check', 'Check scalar CUBE'),
                                         ('cube_diff', 'Subtract density CUBEs'),
                                         ('cube_planar', 'Planar averages and cumulative integrals'),
@@ -519,7 +520,7 @@ def vibration_analysis(menu, loaded_path=None):
         menu.show('Additional warnings are available in full details.')
     menu.show('Text observations do not establish convergence, a clean process exit or a stationary point.')
     while True:
-        raw = menu.ask('Enter returns; d details; j JSON; c CSV; v viewer; s Shermo; cancel/q: ').lower()
+        raw = menu.ask('Enter returns; d details; j JSON; c CSV; v viewer; t builtin thermo; i IR spectrum; s Shermo; cancel/q: ').lower()
         if raw in {'', '0', 'back'}:
             return
         if raw == 'd':
@@ -530,10 +531,173 @@ def vibration_analysis(menu, loaded_path=None):
             menu.show(f'Generated path: {Path(output).resolve()}')
         elif raw == 'v':
             _view_vibration_tui(menu, report, loaded_path=loaded_path)
+        elif raw == 't':
+            builtin_thermo_analysis(menu, report)
+        elif raw == 'i':
+            ir_spectrum_analysis(menu, report)
         elif raw == 's':
             shermo_analysis(menu, report)
         else:
-            menu.show('Error: Select d, j, c, v, s or Enter.')
+            menu.show('Error: Select d, j, c, v, t, i, s or Enter.')
+
+
+def population_analysis(menu):
+    from .io import json_text
+    from .population_results import export_population, parse_population
+
+    path = required_path(menu, 'CP2K .out or LibVori .voronoi file path')
+    last_raw = menu.ask('Keep only the last table per (segment, method)? [y/N]: ').lower()
+    if last_raw in {'0', 'back'}:
+        return
+    report = parse_population(path, last_only=last_raw in {'y', 'yes'})
+    menu.show(f"Source: {report.source['path']} ({report.source_format})")
+    menu.show(f"Tables: {len(report.tables)}; methods: {', '.join(report.methods_found)}; complete: {report.all_complete}")
+    for table in report.tables:
+        net_sum = table.computed_sums.get('net_charge')
+        net_str = f'{net_sum:+.6f}' if net_sum is not None else 'n/a'
+        menu.show(f"  [{table.method} seg {table.segment} #{table.occurrence}] atoms={len(table.atoms)}; "
+                  f"UKS={table.spin_polarized}; complete={table.complete}; sum_net_charge={net_str}")
+        for atom in table.atoms[:6]:
+            spin_str = f', spin={atom.spin_moment:+.4f}' if atom.spin_moment is not None else ''
+            menu.show(f"    {atom.atom_index:>4d} {atom.element or '?':<2s}  q={atom.net_charge:+.6f}{spin_str}")
+        if len(table.atoms) > 6:
+            menu.show(f"    ... ({len(table.atoms) - 6} more atoms; use d/j/c for full table)")
+        for warning in table.warnings[:4]:
+            menu.show(f'  Warning: {warning}')
+    while True:
+        raw = menu.ask('Enter returns; d details; j JSON; c CSV; cancel/q: ').lower()
+        if raw in {'', '0', 'back'}:
+            return
+        if raw == 'd':
+            menu.show(json_text(report.to_dict()))
+        elif raw in {'j', 'c'}:
+            output = required_path(menu, 'New population export path')
+            written = export_population(output, report, 'json' if raw == 'j' else 'csv')
+            menu.show(f'Generated path: {written}')
+        else:
+            menu.show('Error: Select d, j, c or Enter.')
+
+
+def ir_spectrum_analysis(menu, report):
+    from .ir_spectrum import compute_ir_spectrum, export_ir_spectrum
+
+    lineshape = analysis_choice(menu, 'IR lineshape', ('lorentzian', 'gaussian'), 'lorentzian')
+    raw_fwhm = menu.ask('FWHM [cm^-1]; Enter uses 20: ')
+    if raw_fwhm.lower() == 'back':
+        return
+    raw_scale = menu.ask('Wavenumber scale factor; Enter uses 1: ')
+    if raw_scale.lower() == 'back':
+        return
+    try:
+        fwhm = float(raw_fwhm) if raw_fwhm else 20.0
+        scale = float(raw_scale) if raw_scale else 1.0
+    except ValueError as exc:
+        raise KitError('Invalid numeric IR broadening setting') from exc
+    spectrum = compute_ir_spectrum(report, lineshape=lineshape, fwhm_cm_1=fwhm, scale=scale)
+    menu.show(f"IR spectrum: {spectrum['peak_count']} peak(s), {lineshape}, FWHM={fwhm:g} cm^-1")
+    for peak in spectrum['peaks'][:10]:
+        menu.show(f"  Mode {peak['mode_id'] or peak['ordinal']}: {peak['scaled_frequency_cm_1']:.2f} cm^-1, "
+                  f"I={peak['ir_intensity_km_mol']:.4f} km/mol")
+    for warning in spectrum['warnings']:
+        menu.show(f'Warning: {warning}')
+    output = required_path(menu, 'New IR output path (.csv, .json, or .png)')
+    written = export_ir_spectrum(output, spectrum, plot_png=output.lower().endswith('.png'))
+    for path in written:
+        menu.show(f'Generated path: {path}')
+
+
+def builtin_thermo_analysis(menu, report):
+    from .constraints import parse_fixed_atoms
+    from .io import write_json
+    from .thermochemistry import THERMO_MODELS, parse_element_masses
+    from .thermo_builtin import LOW_FREQUENCY_TREATMENTS, run_builtin_thermochemistry
+
+    if not report.strict_passed:
+        raise KitError('Built-in thermochemistry requires a strict vibration report')
+
+    class BackToReport(Exception):
+        pass
+
+    def ask_setting(label):
+        value = menu.ask(f'{label}; back returns: ')
+        if value.lower() == 'back':
+            raise BackToReport
+        return value
+
+    try:
+        model_raw = ask_setting('Thermal model: ideal-gas (default) or vibrational-only').lower()
+        thermo_model = model_raw or 'ideal-gas'
+        if thermo_model not in THERMO_MODELS:
+            raise KitError('Thermal model must be ideal-gas or vibrational-only')
+        if thermo_model == 'vibrational-only':
+            raw = ask_setting('CP2K single-point output path (required for vibrational-only)')
+            if not raw:
+                raise KitError('vibrational-only requires an independent full-system single-point output')
+            energy_output = Path(raw).expanduser()
+        else:
+            raw = menu.ask('CP2K single-point output path; Enter uses the vibration reference energy: ')
+            if raw.lower() == 'back':
+                return
+            energy_output = Path(raw).expanduser() if raw else None
+            if energy_output is None and report.reference_electronic_energy is None:
+                raise KitError('No unique native vibration reference energy; supply a single-point output')
+        geometry = required_path(menu, 'Reference XYZ geometry file')
+        energy_segment = (ask_setting('Single-point segment (1-based); Enter requires a unique candidate')
+                          if energy_output is not None else '')
+        energy_segment = int(energy_segment) if energy_segment else None
+        frame = int(ask_setting('Zero-based XYZ frame'))
+        if thermo_model == 'vibrational-only':
+            raw_active = ask_setting('Active Hessian atoms (1-based indices/ranges in full XYZ, e.g. 181-183)')
+            try:
+                active_atoms = parse_fixed_atoms(raw_active)
+            except ValueError as exc:
+                raise KitError(str(exc)) from exc
+            if active_atoms == 'off':
+                raise KitError('vibrational-only requires at least one active atom')
+            symmetry_number = None
+        else:
+            active_atoms = None
+            raw_sigma = ask_setting('Rotational symmetry number sigma; Enter uses 1 (C1)')
+            symmetry_number = int(raw_sigma) if raw_sigma else None
+        mass_tokens = ask_setting('Atomic masses [amu] in XYZ order, or El=mass pairs (e.g. O=15.9994 H=1.0079)').split()
+        if mass_tokens and any('=' in token for token in mass_tokens):
+            masses_amu, element_masses = None, parse_element_masses(mass_tokens)
+        else:
+            masses_amu, element_masses = [float(m) for m in mass_tokens], None
+        multiplicity = int(ask_setting('Spin multiplicity'))
+        temperature = float(ask_setting('Temperature [K]; Enter uses 298.15') or '298.15')
+        pressure = (float(ask_setting('Pressure [atm]; Enter uses 1') or '1')
+                    if thermo_model == 'ideal-gas' else 1.0)
+        scale = float(ask_setting('Shared frequency scale; Enter uses 1') or '1')
+        default_low = 'grimme' if thermo_model == 'ideal-gas' else 'harmonic'
+        low = ask_setting(f'Low-frequency treatment ({"/".join(LOW_FREQUENCY_TREATMENTS)}); Enter uses {default_low}').lower() or default_low
+    except BackToReport:
+        return
+    except ValueError as exc:
+        raise KitError('Invalid numeric thermochemistry setting') from exc
+    if menu.ask('Confirm matching reference geometry and electronic state for all sources? [y/N]: ').lower() not in {'y', 'yes'}:
+        return
+    data = run_builtin_thermochemistry(
+        report.source['path'], geometry, frame=frame,
+        masses_amu=masses_amu, element_masses=element_masses, multiplicity=multiplicity,
+        confirm_reference=True, temperature=temperature, pressure=pressure, scale=scale,
+        low_frequency=low, symmetry_number=symmetry_number,
+        segment=report.segment, block=report.block,
+        expected_source_sha256=report.source['sha256'],
+        energy_output=energy_output, energy_segment=energy_segment,
+        thermo_model=thermo_model, active_atoms=active_atoms,
+    )
+    menu.show(f"Built-in thermochemistry ({data['thermo_model']}, {data['low_frequency_treatment']}) [hartree]:")
+    menu.show(f"  ZPE: {data['zero_point_energy']['value']:.6f}")
+    for key, total in data['corrected_totals'].items():
+        menu.show(f"  {key}: {total['value']:.7f} (correction {data['thermal_corrections'][key]['value']:+.6f})")
+    menu.show(f"  S: {data['entropy']['j_mol_k']:.3f} J/(mol*K); Cp: {data['heat_capacity_cp']['j_mol_k']:.3f} J/(mol*K)")
+    for warning in data.get('warnings', ()):
+        menu.show(f'Warning: {warning}')
+    if menu.ask('Export thermochemistry result as JSON? [y/N]: ').lower() in {'y', 'yes'}:
+        path = required_path(menu, 'New thermochemistry JSON path')
+        write_json(path, data)
+        menu.show(f'Generated path: {Path(path).resolve()}')
 
 
 def shermo_analysis(menu, report):
@@ -641,6 +805,8 @@ def analysis(menu, action):
         return parse_analysis(menu)
     if action == 'match_trajectory':
         return match_trajectory_analysis(menu)
+    if action == 'populations':
+        return population_analysis(menu)
     if action == 'cube_mo':
         return mo_analysis(menu)
     if action == 'cube_esp':

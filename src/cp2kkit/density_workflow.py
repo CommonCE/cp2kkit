@@ -89,6 +89,11 @@ def _validate_difference_request(structure, settings):
         raise KitError('ADMM + RI-HFX does not support CDD bundles; independent ADMM or RI-HFX remains available')
     if settings.run_type != 'ENERGY':
         raise KitError('Density-difference input generation requires ENERGY; task is not changed automatically')
+    if settings.wfn_restart_file is not None:
+        raise KitError(
+            'Density-difference bundles do not allow a shared wfn_restart_file because whole, '
+            'fragment A, and fragment B have different atom and electron counts'
+        )
     for name in ('fragment_a_charge', 'fragment_b_charge', 'fragment_a_multiplicity', 'fragment_b_multiplicity'):
         value = getattr(settings, name)
         if type(value) is not int or ('multiplicity' in name and value < 1):

@@ -2,17 +2,18 @@
 
 ## Status and scope
 
-**Software 0.4.3 adds bounded molecular vibrational DX at 640 and retains menu
-layout v1, GFN-xTB, bounded hybrids/ADMM/RI-HFX and target-2026.2 GPW Gamma
-potential/frontier-orbital CUBE controls at 607-610. Hybrid combinations retain
-their existing scope; distant feature allocations remain a draft, not a frozen
-future registry or a release claim.**
+**Software 0.6.1 retains menu layout v1 (categories 100–600) and implements
+bounded DFT/hybrid/ADMM/RI-HFX/GFN-xTB generation, Poisson selection (`214`),
+SCF numerical controls (`304`, `323`, `330`, `331`, `340`), independent WFN/MOTION
+restart controls (`520`–`524`), CUBE/CDD controls (`601`–`610`), atomic
+population print controls (`630`), and vibrational DX (`640`). Distant feature
+allocations in categories 700–1000 remain a draft, not a frozen registry or
+release claim.**
 
 Schema stays **0.1.0**. The authoritative implemented function registry is
-`src/cp2kkit/menu_registry.py`. Categories 100-600 contain applicable existing
-controls, density workflow 602, CUBE controls 607-610 and vibrational DX 640;
-categories 700-1000 and other Planned entries below are not implemented or shown. This document does not authorize execution/submission.
-The design baseline was 0.2.8; its function-number migration is now explicit.
+`src/cp2kkit/menu_registry.py`. Only implemented entries are registered and
+shown; categories 700–1000 and Planned entries below are unimplemented. This
+document does not authorize execution or submission.
 
 This records the discussed design: a compact, Multiwfn-style common-settings
 area plus VASPKIT-style category browsing and full-number direct access. It is
@@ -75,6 +76,10 @@ Implemented local operations:
 - **5 / 4 Match trajectory to output:** explicit `.out` and `.xyz`/`.extxyz`
   paths, with 1-based segment choice if needed. Inspect details (`d`), write a
   new JSON report (`j`), export (`e`) or view (`v`) a verified matched frame.
+- **5 / 5 Atomic population charges (0.6.1):** read-only parser for RKS/UKS
+  Mulliken, Lowdin, and Hirshfeld tables from CP2K `.out`/`.log` and LibVori
+  `.voronoi` frame tables, with bounded summary, `d` full JSON, and exclusive
+  `j` JSON / `c` CSV export.
 - **6 / 1 Check scalar CUBE; 6 / 2 Subtract density CUBEs:** unchanged
   core processing, with an optional read-only `v` action on completion to open
   the CUBE (or new difference CUBE, and optional `--color-cube` in 6/1) in the
@@ -93,9 +98,10 @@ Implemented local operations:
   electron-density isosurface, and offers `d` details, `v` viewer inspection,
   and `p` headless PNG export without double-flipping signs.
 - **7 Vibrational analysis:** directly opens the [bounded frequency workflow](vibration-results-contract.md),
-  with semantic ID `vibration` and no structure requirement. Selecting `v`
-  prompts for an explicit reference geometry and opens the modes in
-  `cp2kkit-viewer`.
+  with semantic ID `vibration` and no structure requirement. Actions: `d`
+  details, `j`/`c` exclusive JSON/CSV export, `v` interactive `cp2kkit-viewer`
+  launch, `t` built-in pure-Python RRHO/quasi-harmonic thermochemistry (0.6.1),
+  `i` IR spectrum broadening/PNG export (0.6.1), and `s` external Shermo 2.6.2.
 - Main **2 Structure details**, **3 Export structure**, and generator **v**
   also offer optional read-only `v` inspection in `cp2kkit-viewer`.
 - Local **0 Back** returns without writing. Merely opening a group or inspecting
@@ -110,12 +116,14 @@ namespaces. Show only implemented operations; future plans are not placeholders.
 
 ### Molecular thermochemistry and future phonons
 
-Version 0.4.5 adds [external Shermo 2.6.2](shermo-thermochemistry.md) at
-**main 7 / s** after a vibration report is selected. It requests explicit
-reference geometry, masses and multiplicity, and confirmation before running.
-Main 7 still opens the observation directly; inspection never launches
-Shermo or applies corrections automatically. The standalone read-only
-`shermo-read` command does not launch Shermo. An internal backend is future work.
+Since **0.6.1**, **main 7 / t** runs the pure-Python built-in RRHO and
+quasi-harmonic (`grimme` / `truhlar`) thermochemistry backend for `ideal-gas`
+and `vibrational-only` models, while **main 7 / s** retains the explicit
+[external Shermo 2.6.2](shermo-thermochemistry.md) workflow and **main 7 / i**
+broadens observed `VIB|IR int (KM/Mole)` intensities. Both thermochemistry
+routes require explicit reference geometry, masses, multiplicity, and
+confirmation. Inspection never launches Shermo or applies corrections
+automatically; `shermo-read` stays read-only.
 
 Periodic phonons belong to a separate future application workflow, not the
 molecular vibration/thermochemistry operation. Plan q-point/mesh and band-path
@@ -336,7 +344,7 @@ QM/MM feature selects and interprets its region at 931.
 | 301 | CUTOFF | Existing |
 | 302 | REL_CUTOFF | Existing |
 | 303 | EPS_SCF | Existing; 0.2.8 defaults to 1e-6 for all supported tasks |
-| 304 | EPS_DEFAULT | Planned editable control; currently task-derived |
+| 304 | EPS_DEFAULT | Implemented (0.6.1); auto uses task defaults (`1e-10` ENERGY, `1e-12` OPT, `1e-14` VIB) |
 | 305 | NGRIDS override / restore automatic policy | Planned editable control; current emission is basis-derived |
 | 306 | GAPW split tolerances and atom-centered grids | Planned editable controls; currently omitted |
 | 310 | k-point mesh | Existing |
@@ -344,13 +352,13 @@ QM/MM feature selects and interprets its region at 931.
 | 320 | SCF solver: OT/diagonalization and future methods | Existing subset |
 | 321 | Inner/diagonalization SCF step limit | Existing |
 | 322 | Outer SCF step limit | Existing |
-| 323 | Outer SCF enable/control | Planned editable control |
+| 323 | Outer SCF enable/control | Implemented (0.6.1); OT toggle (default enabled) |
 | 324 | OT ALGORITHM | Existing |
 | 325 | OT MINIMIZER | Planned editable control; current value fixed |
 | 326 | OT PRECONDITIONER | Planned editable control; current value fixed |
-| 330 | Density-mixing method (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`) | Planned editable choice; current diag template is restricted |
-| 331 | Mixing coefficients/history parameters (including `NEW_PULAY_MIXING` `QK`/`QKAPPA`/`QM`) | Planned |
-| 340 | Smearing method and electronic temperature/`SIGMA` | Existing Fermi-Dirac subset; planned expansion for Gaussian, Methfessel-Paxton and Marzari-Vanderbilt cold smearing; also affects physical occupations |
+| 330 | Density-mixing method (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`) | Implemented (0.6.1); diagonalization only (`NEW_PULAY_MIXING` requires target `2026.2`) |
+| 331 | Mixing coefficients/history parameters (`ALPHA`, `BETA`, `NBUFFER`, and `NEW_PULAY_MIXING` `QK`/`QKAPPA`/`QM`) | Implemented (0.6.1); diagonalization only |
+| 340 | Smearing method and electronic temperature/`SIGMA` | Implemented (0.6.1); `FERMI_DIRAC` [K] plus target-`2026.2` `GAUSSIAN`, `METHFESSEL_PAXTON`, and `MARZARI_VANDERBILT` [eV] (diagonalization only; affects physical occupations) |
 | 341 | ADDED_MOS | Existing |
 | 342 | Advanced occupation settings | Planned |
 | 350 | Linear-scaling and other advanced SCF solvers | Planned |
@@ -392,11 +400,11 @@ controls live here; NEB/Dimer-specific settings live in category 800.
 | 510 | Trajectory format | Existing PDB/XYZ/EXTXYZ subset |
 | 511 | Trajectory cadence | Planned |
 | 512 | Force/velocity/stress printing | Planned configurable controls |
-| 520 | Wavefunction restart writing | Planned switch; current output leaves writing enabled |
-| 521 | Wavefunction restart backup count | Planned editable control; currently fixed to 0 |
-| 522 | MOTION restart writing | Planned switch |
-| 523 | MOTION restart backup count | Planned editable control; currently fixed to 0 |
-| 524 | SCF initial guess / wavefunction restart reading | Planned; current suggestion is metadata only |
+| 520 | Wavefunction restart writing | Implemented (0.6.1); default enabled; disabling emits `&RESTART OFF` |
+| 521 | Wavefunction restart backup count | Implemented (0.6.1); nonnegative integer, default `0` |
+| 522 | MOTION restart writing | Implemented (0.6.1); optimization tasks, default enabled |
+| 523 | MOTION restart backup count | Implemented (0.6.1); optimization tasks, default `0` |
+| 524 | SCF initial guess / wavefunction restart reading | Implemented (0.6.1); `SCF_GUESS` + optional `WFN_RESTART_FILE_NAME` (requires `RESTART`, never opened, rejected with CDD) |
 | 525 | Full optimization/MD continuation settings | Planned; explicit inheritance/override policy required |
 | 530 | Wavefunction export for Multiwfn (Gamma `&MO_MOLDEN`, k-point `&MO_KP`) | Planned |
 | 540 | PRINT_LEVEL / log detail | Planned editable control |
@@ -428,7 +436,7 @@ not post-processing of existing results.
 | 620 | DOS curve output (`&PRINT/&DOS`, `&CURVE`) | Planned |
 | 621 | PDOS output (`&PRINT/&DOS/&PDOS`, angular-momentum components) | Planned |
 | 622 | Band-path calculations (`&KPOINT_SET`) | Planned |
-| 630 | Atomic population-charge analysis settings (Mulliken/Löwdin/Hirshfeld/Voronoi/REPEAT; preserve explicit caveats for CP2K Hirshfeld-I and molecular RESP) | Planned |
+| 630 | Atomic population-charge analysis settings | Implemented (0.6.1): DFT opt-in Mulliken, Lowdin, Hirshfeld (`SELF_CONSISTENT`/`SHAPE_FUNCTION`/`REFERENCE_CHARGE`), and target-`2026.2` LibVori Voronoi (`--libvori-available`) with explicit Hirshfeld-I and molecular RESP caveats; periodic REPEAT remains planned |
 | 631 | Localized orbitals / Wannier-related settings | Planned |
 | 640 | Vibrational finite-difference DX [bohr] | Implemented 0.4.3; select VIBRATIONAL_ANALYSIS at -1 first; auto = explicit 0.01 bohr; isolated PBE GPW RKS/UKS OT/STRICT (none/D3/D3(BJ) since 0.4.6) or periodic XYZ partial-Hessian with 420 fixed atoms and OT/diag/smearing since 0.4.7 |
 | 641 | Finite-displacement / phonon input preparation | Planned |

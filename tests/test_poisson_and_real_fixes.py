@@ -205,7 +205,10 @@ class RealCp2k20262FixtureTests(unittest.TestCase):
             self.assertEqual([s["status"] for s in chain_q["segments"]], ["failed", "passed"])
 
             projects = discover(REAL_FIXTURES)
-            self.assertEqual([p.name for p in projects], ["w_auto", "water_maxstep", "water_opt", "water_scffail"])
+            self.assertEqual(
+                [p.name for p in projects],
+                ["h2o", "o2", "si2", "si2-1", "w_auto", "water_maxstep", "water_opt", "water_scffail"],
+            )
 
 
 if __name__ == "__main__":

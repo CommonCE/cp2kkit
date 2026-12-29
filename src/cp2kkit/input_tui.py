@@ -23,6 +23,14 @@ from .functional_registry import FUNCTIONAL_PROFILES, HYBRID_POTENTIAL_FAMILIES,
 from .constraints import parse_fixed_atoms
 from .hybrid import HFX_FIELDS
 from .cube_output import EXTRA_CUBE_FIELDS
+from .scf_settings import MIXING_FIELDS, MIXING_METHODS, SMEARING_EXTRA_FIELDS, SMEARING_METHODS
+from .restart_settings import SCF_GUESS_CHOICES, WFN_RESTART_ONLY_FIELDS
+from .population import (
+    HIRSHFELD_REFERENCE_CHARGES,
+    HIRSHFELD_SHAPE_FUNCTIONS,
+    POPULATION_FIELDS,
+    VORONOI_RADII_CHOICES,
+)
 from .admm import ADMM_FIELDS, ADMM_FUNCTIONALS, ADMM_VARIANTS
 from .ri_hfx import RI_FIELDS, RI_FUNCTIONALS, RI_BASIS_SIZES, RI_METRICS
 from .auxiliary_basis import auxiliary_option, numbered_auxiliary_basis, parse_auxiliary_basis
@@ -57,6 +65,8 @@ GROUPS = (
         Field("fixed_atoms", "Fixed atoms: 1-based indices/ranges (1,3-5); off/0 clears; fractional XYZ", "fixed_atoms"),
         Field("trust_radius", "TRUST_RADIUS [angstrom] (BFGS/LBFGS only)", "float", positive=True),
         Field("trajectory_format", "Optimization trajectory format (XYZ loses cell; PDB limited precision)", choices=TRAJECTORY_FORMATS),
+        Field("motion_restart_write", "Write MOTION restart checkpoints (optimization tasks)", "bool"),
+        Field("motion_restart_backup_copies", "MOTION restart BACKUP_COPIES (>=0; default 0)", "int", minimum=0),
         Field("max_iter", "Maximum optimization steps", "int", minimum=1),
         Field("pressure", "CELL_OPT external pressure [bar]", "float"))),
     ("Method, basis and dispersion", (
@@ -108,12 +118,27 @@ GROUPS = (
         Field("scf", "SCF (OT for gapped systems; check diag/smearing for metals)", choices=("ot", "diag")),
         Field("ot_algorithm", "OT ALGORITHM (auto: all AE IRAC, PP STRICT; always explicit)", choices=("IRAC", "STRICT"), optional=True),
         Field("eps_scf", "EPS_SCF (auto: task default)", "float", optional=True, positive=True),
+        Field("eps_default", "QS EPS_DEFAULT (auto: task default 1e-10/1e-12/1e-14)", "float", optional=True, positive=True),
         Field("max_scf", "Maximum inner/diagonalization SCF steps (auto: OT 25 / diag 128)", "int", optional=True, minimum=1),
         Field("kpoints", "MONKHORST-PACK NX NY NZ (non-Gamma requires XYZ + diag)", "int3", minimum=1),
+        Field("mixing_method", "Density-mixing method (diag only; auto: BROYDEN_MIXING)", choices=MIXING_METHODS, optional=True),
+        Field("mixing_alpha", "Density-mixing ALPHA in (0, 1] (auto: 0.4)", "float", optional=True, positive=True),
+        Field("mixing_beta", "Density-mixing BETA [bohr^-1] (auto: CP2K default)", "float", optional=True, positive=True),
+        Field("mixing_nbuffer", "Density-mixing NBUFFER/NBROYDEN (auto: 8 for Broyden)", "int", optional=True, minimum=1),
+        Field("mixing_qk", "NEW_PULAY_MIXING QK [bohr^-1] (CP2K 2026.2)", "float", optional=True, positive=True),
+        Field("mixing_qkappa", "NEW_PULAY_MIXING QKAPPA [bohr^-1] (CP2K 2026.2)", "float", optional=True, positive=True),
+        Field("mixing_qm", "NEW_PULAY_MIXING QM [bohr^-1] (CP2K 2026.2)", "float", optional=True, positive=True),
         Field("smearing", "Fermi-Dirac temperature [K] (auto: off; requires diag)",
               "float", optional=True, positive=True),
+        Field("smearing_method", "Smearing method (auto: FERMI_DIRAC if temperature set)", choices=SMEARING_METHODS, optional=True),
+        Field("smearing_sigma", "Smearing SIGMA [eV] (GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT)", "float", optional=True, positive=True),
         Field("added_mos", "ADDED_MOS (auto: max(30, NINT(atom_count/2)) with smearing, otherwise 0)", "int", optional=True, minimum=0),
-        Field("max_outer_scf", "Maximum outer SCF steps (enabled by default for OT)", "int", minimum=1))),
+        Field("outer_scf", "Enable OUTER_SCF for OT (default on)", "bool"),
+        Field("max_outer_scf", "Maximum outer SCF steps (enabled by default for OT)", "int", minimum=1),
+        Field("wfn_restart_write", "Write wavefunction restart files (SCF/PRINT/RESTART)", "bool"),
+        Field("wfn_restart_backup_copies", "Wavefunction restart BACKUP_COPIES (>=0; default 0)", "int", minimum=0),
+        Field("scf_guess", "SCF_GUESS (auto: CP2K default; RESTART reads wavefunction)", choices=SCF_GUESS_CHOICES, optional=True),
+        Field("wfn_restart_file", "WFN_RESTART_FILE_NAME (requires scf_guess=RESTART; never opened)", optional=True))),
     ("Integration grid", (
         Field("cutoff", "CUTOFF [Ry]", "float", positive=True),
         Field("rel_cutoff", "REL_CUTOFF [Ry]", "float", positive=True))),
@@ -136,6 +161,16 @@ GROUPS = (
         Field("mo_nlumo", "Virtual orbitals per spin from LUMO (>=0; default 1)", "int", minimum=0),
         Field("cube_stride", "Shared CUBE STRIDE NX NY NZ (auto: 1 1 1; enable an output first)",
               "int3", optional=True, minimum=1))),
+    ("Atomic population analysis", (
+        Field("mulliken", "Mulliken population analysis (FORCE_EVAL/DFT/PRINT/MULLIKEN)", "bool"),
+        Field("lowdin", "Lowdin population analysis (FORCE_EVAL/DFT/PRINT/LOWDIN)", "bool"),
+        Field("hirshfeld", "Hirshfeld charges (FORCE_EVAL/DFT/PRINT/HIRSHFELD)", "bool"),
+        Field("hirshfeld_self_consistent", "Hirshfeld SELF_CONSISTENT (CP2K full-shape scaling, not original Hirshfeld-I)", "bool"),
+        Field("hirshfeld_shape_function", "Hirshfeld SHAPE_FUNCTION (auto: GAUSSIAN)", choices=HIRSHFELD_SHAPE_FUNCTIONS, optional=True),
+        Field("hirshfeld_reference_charge", "Hirshfeld REFERENCE_CHARGE (auto: ATOMIC)", choices=HIRSHFELD_REFERENCE_CHARGES, optional=True),
+        Field("voronoi", "LibVori Voronoi integration (writes *.voronoi; requires libvori_available)", "bool"),
+        Field("voronoi_radii", "Voronoi RADII convention (auto: VDW)", choices=VORONOI_RADII_CHOICES, optional=True),
+        Field("libvori_available", "Confirm target CP2K build has LibVori (never probed)", "bool"))),
 )
 
 
@@ -157,9 +192,10 @@ def visible_fields(fields, values):
     dft_only = {*HFX_FIELDS, *ADMM_FIELDS, *RI_FIELDS, 'basis', 'basis_overrides', 'basis_files', 'potential_files', 'custom_basis_file',
                 'custom_basis_name', 'custom_potential_file', 'custom_potential_name', 'gapw_profile',
                 'dispersion', 'libxc_available', 'allow_pbe_potential', 'dft_plus_u', 'magnetism',
-                'poisson_solver',
+                'poisson_solver', 'eps_default', 'outer_scf',
+                *MIXING_FIELDS, *SMEARING_EXTRA_FIELDS, *WFN_RESTART_ONLY_FIELDS,
                 'cutoff', 'rel_cutoff', 'electron_density', 'spin_density', 'cube_stride', 'density_difference',
-                *EXTRA_CUBE_FIELDS,
+                *EXTRA_CUBE_FIELDS, *POPULATION_FIELDS,
                 'kpoints', 'smearing', 'added_mos'}
     non_scf = values.get('method') == 'GFN0-xTB'
     return tuple(f for f in fields
@@ -181,14 +217,19 @@ def visible_fields(fields, values):
                  and not (f.name == 'gapw_profile' and not has_ae)
                  and not (f.name == 'vibration_displacement_bohr' and values['run_type'] != 'VIBRATIONAL_ANALYSIS')
                  and not (f.name == 'pressure' and values['run_type'] != 'CELL_OPT')
-                 and not (f.name in {'optimizer', 'max_iter', 'trust_radius', 'trajectory_format'} and values['run_type'] not in {'GEO_OPT', 'CELL_OPT'})
+                 and not (f.name in {'optimizer', 'max_iter', 'trust_radius', 'trajectory_format',
+                                     'motion_restart_write', 'motion_restart_backup_copies'}
+                          and values['run_type'] not in {'GEO_OPT', 'CELL_OPT'})
+                 and not (f.name == 'motion_restart_backup_copies' and not values.get('motion_restart_write', True))
+                 and not (f.name == 'wfn_restart_backup_copies' and not values.get('wfn_restart_write', True))
                  and not (f.name == 'fixed_atoms' and not (values['run_type'] in {'GEO_OPT', 'CELL_OPT'}
                                                            or (values['run_type'] == 'VIBRATIONAL_ANALYSIS' and periodic == 'XYZ')))
                  and not (f.name == 'density_difference' and (values['run_type'] != 'ENERGY' or has_ae))
                  and not (f.name == 'trust_radius' and values['optimizer'] not in {'BFGS', 'LBFGS'})
                  and not (f.name == 'vacuum' and periodic != 'NONE')
-                 and not (f.name in {'smearing', 'added_mos'} and values['scf'] == 'ot')
-                 and not (f.name in {'max_outer_scf', 'ot_algorithm'} and values['scf'] != 'ot')
+                 and not (f.name in {'smearing', *SMEARING_EXTRA_FIELDS, 'added_mos', *MIXING_FIELDS} and values['scf'] == 'ot')
+                 and not (f.name in {'outer_scf', 'max_outer_scf', 'ot_algorithm'} and values['scf'] != 'ot')
+                 and not (f.name == 'max_outer_scf' and not values.get('outer_scf', True))
                  and not (f.name == 'allow_pbe_potential' and values.get('functional') in {'PBE', 'BLYP', *HYBRID_POTENTIAL_FAMILIES})
                  and not (f.name == 'libxc_available' and not
                           getattr(FUNCTIONAL_PROFILES.get(values.get('functional')), 'libxc', False)))
@@ -244,13 +285,54 @@ def field_display(field, values):
     if value is None and field.name == 'max_scf':
         return ('25' if values['scf'] == 'ot' else '128') + ' (auto)'
     if value is None and field.name == 'added_mos':
-        if values['smearing'] is None:
+        if values['smearing'] is None and values.get('smearing_sigma') is None and values.get('smearing_method') is None:
             return '0 (auto)'
         try:
             n = len(read_structure(values['path'], values['frame']).symbols)
             return f'{max(30, (n+1)//2)} (auto)'
         except (KitError, OSError):
             pass
+    if field.name == 'smearing':
+        method = values.get('smearing_method')
+        sigma = values.get('smearing_sigma')
+        if sigma is not None or (method is not None and method != 'FERMI_DIRAC'):
+            return f"{method or 'unspecified'} (SIGMA={sigma} eV)"
+        if value is not None:
+            return str(value)
+        return 'auto / not set'
+    if field.name == 'mixing_alpha':
+        parts = [f"ALPHA={values.get('mixing_alpha') if values.get('mixing_alpha') is not None else '0.4 (auto)'}"]
+        if values.get('mixing_beta') is not None:
+            parts.append(f"BETA={values['mixing_beta']}")
+        if values.get('mixing_nbuffer') is not None:
+            parts.append(f"NBUFFER={values['mixing_nbuffer']}")
+        for label, key in (('QK', 'mixing_qk'), ('QKAPPA', 'mixing_qkappa'), ('QM', 'mixing_qm')):
+            if values.get(key) is not None:
+                parts.append(f"{label}={values[key]}")
+        return '; '.join(parts)
+    if field.name == 'scf_guess':
+        guess = value or 'auto'
+        wfn = values.get('wfn_restart_file')
+        return f'{guess}; file={wfn}' if wfn else guess
+    if field.name == 'mulliken':
+        enabled = []
+        if values.get('mulliken'):
+            enabled.append('Mulliken')
+        if values.get('lowdin'):
+            enabled.append('Lowdin')
+        if values.get('hirshfeld'):
+            detail = 'Hirshfeld'
+            if values.get('hirshfeld_self_consistent'):
+                detail += ' (SELF_CONSISTENT)'
+            if values.get('hirshfeld_shape_function'):
+                detail += f" [{values['hirshfeld_shape_function']}]"
+            enabled.append(detail)
+        if values.get('voronoi'):
+            v_detail = 'Voronoi'
+            if values.get('voronoi_radii'):
+                v_detail += f" [{values['voronoi_radii']}]"
+            enabled.append(v_detail)
+        return ', '.join(enabled) if enabled else 'off'
     return display(value)
 
 
@@ -352,7 +434,11 @@ def command_arguments(path, frame, output, settings):
             if value is not None:
                 args.append(flag+'='+format_magnetism(value))
         elif type(value) is bool:
-            if value:
+            default_value = getattr(InputSettings(), name)
+            if default_value:
+                if not value:
+                    args.append("--no-" + name.replace("_", "-"))
+            elif value:
                 args.append(flag)
         elif value is not None:
             if isinstance(value, tuple):
@@ -476,13 +562,29 @@ class Menu:
             self.show(f"Grid: CUTOFF={settings.cutoff} Ry; REL_CUTOFF={settings.rel_cutoff} Ry")
             self.show(f"k-points: {display(settings.kpoints)}")
             self.show(f"SCF limits: inner/diag={field_display(Field('max_scf', ''), values)}"
-                      + (f"; outer={settings.max_outer_scf}" if settings.scf == 'ot' else ''))
+                      + (f"; outer={settings.max_outer_scf}" if settings.scf == 'ot' and settings.outer_scf
+                         else "; outer=off" if settings.scf == 'ot' else ''))
             if settings.scf == 'diag':
-                self.show(f"Smearing: {str(settings.smearing)+' K' if settings.smearing is not None else 'off'}; "
+                sm = manifest['scf_controls']['smearing']
+                if sm is None:
+                    sm_text = 'off'
+                elif sm['electronic_temperature_k'] is not None:
+                    sm_text = f"{settings.smearing} K"
+                else:
+                    sm_text = f"{sm['method']} SIGMA={sm['sigma_ev']} eV"
+                self.show(f"Smearing: {sm_text}; "
                           f"ADDED_MOS={field_display(Field('added_mos', ''), values)}")
+                mix = manifest['scf_controls']['mixing']
+                if mix is not None:
+                    self.show(f"Mixing: {mix['method']} (ALPHA={mix['alpha']}"
+                              + (f", BETA={mix['beta_bohr_inv']}" if mix['beta_bohr_inv'] is not None else "")
+                              + (f", NBUFFER={mix['nbuffer']}" if mix['nbuffer'] is not None else "") + ")")
             if settings.run_type in {'GEO_OPT', 'CELL_OPT'}:
                 self.show(f"Optimization: {settings.optimizer}; max_iter={settings.max_iter}")
-                self.show(f"Trajectory: {settings.trajectory_format}; MOTION restart backup copies: 0")
+                motion_out = manifest['motion_output']
+                motion_rst = (f"backup copies: {motion_out['restart_backup_copies']}"
+                              if motion_out['restart_enabled'] else "OFF")
+                self.show(f"Trajectory: {settings.trajectory_format}; MOTION restart {motion_rst}")
                 self.show(f"Fixed atoms (1-based, fractional XYZ): {manifest['settings']['fixed_atoms']}; count={len(manifest['constraints']['fixed_atoms'])}")
                 if manifest['motion_output']['trust_radius_angstrom'] is not None:
                     self.show(f"TRUST_RADIUS: {settings.trust_radius} angstrom")
@@ -530,9 +632,18 @@ class Menu:
                 self.show(f"Element basis overrides: {format_basis_overrides(settings.basis_overrides)}")
             if settings.scf == 'ot':
                 self.show(f"OT ALGORITHM: {manifest['method_profile']['ot_algorithm']}; selection: {settings.ot_algorithm or 'auto'}")
-            self.show("SCF wavefunction restart backups: 0; restart writing is not disabled")
-            self.show(f"Restart suggestion (metadata only, inactive): {manifest['restart_template']['filename']}")
-            self.show(f"SCF: {settings.scf}; Effective EPS_SCF: {manifest['effective_eps_scf']}; Poisson: {manifest['poisson_solver']}")
+            wfn_out = manifest['wavefunction_output']
+            if wfn_out['restart_enabled']:
+                self.show(f"SCF wavefunction restart backups: {wfn_out['restart_backup_copies']}; restart writing is not disabled")
+            else:
+                self.show("SCF wavefunction restart writing: OFF")
+            rst = manifest['restart_template']
+            if rst['emitted']:
+                self.show(f"SCF_GUESS: {rst['scf_guess']}; WFN_RESTART_FILE_NAME: {rst['filename'] if rst['filename_emitted'] else 'default (' + rst['filename'] + ')'}")
+            else:
+                self.show(f"Restart suggestion (metadata only, inactive): {rst['filename']}")
+            self.show(f"SCF: {settings.scf}; Effective EPS_SCF: {manifest['effective_eps_scf']}; "
+                      f"EPS_DEFAULT: {manifest['scf_controls']['eps_default']}; Poisson: {manifest['poisson_solver']}")
             if manifest.get("vibrational_analysis"):
                 vib = manifest["vibrational_analysis"]
                 self.show(f"Vibration DX: {vib['displacement_bohr']} bohr [{vib['displacement_origin']}]; "

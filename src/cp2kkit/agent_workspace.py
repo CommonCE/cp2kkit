@@ -282,6 +282,38 @@ class WorkspaceRoot:
                 with suppress(OSError):
                     os.close(parent_fd)
 
+    def read_population_file(
+        self,
+        raw_path: Any,
+        *,
+        field: str = "path",
+        _after_open_hook: Callable[[int, int, str], None] | None = None,
+    ) -> FileSnapshot:
+        """Read one explicit workspace-relative .out/.log/.voronoi file with strict safety checks."""
+        rel_path, parts = validate_relative_path(raw_path, field=field, allow_dot=False)
+        suffix = PurePosixPath(rel_path).suffix.lower()
+        if suffix not in (OUTPUT_SUFFIXES | {".voronoi"}):
+            raise AgentToolError(
+                "invalid_argument",
+                "Expected an explicit .out, .log, or .voronoi file path",
+                {"field": field},
+            )
+        parent_parts, filename = parts[:-1], parts[-1]
+        parent_fd, owns_parent = self._open_dir_chain(parent_parts, field=field)
+        try:
+            return self._read_regular_file_in_dir(
+                parent_fd,
+                filename,
+                rel_path=rel_path,
+                field=field,
+                remaining_total_bytes=None,
+                _after_open_hook=_after_open_hook,
+            )
+        finally:
+            if owns_parent:
+                with suppress(OSError):
+                    os.close(parent_fd)
+
     def scan_output_directory(
         self,
         raw_directory: Any = ".",

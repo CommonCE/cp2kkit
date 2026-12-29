@@ -1,6 +1,6 @@
 # CP2K input generation
 
-This guide describes the generator in cp2kkit **0.4.7**. Older defaults and migration notes are in
+This guide describes the generator in cp2kkit **0.6.1**. Older defaults and migration notes are in
 [the changelog](../CHANGELOG.md). AE automatic setup is described in
 [the basis guide](basis-selection.md#all-electron-automatic-setup-027).
 The [registry-v1 basis guide](basis-selection.md) defines permanent numbering toward
@@ -70,6 +70,95 @@ never overwritten. With JSON off, existing sidecars are left untouched and warne
 as potentially stale. This changes input-generation defaults only, not analysis,
 structure-export or cube/plot output protections. No multi-file power-loss atomicity
 is promised.
+
+## SCF, restart, and Poisson controls (0.6.0–0.6.1)
+
+All default `0.6.0` outputs remain byte-identical when these opt-in controls are
+left at their defaults. Incompatible combinations are rejected explicitly rather
+than silently switching solvers, periodicity, or physical models.
+
+### Poisson solver (`214`, software 0.6.0)
+
+`--poisson-solver auto|PERIODIC|ANALYTIC|MT|WAVELET` (menu `214`) overrides the
+electrostatic Poisson solver within documented periodicity and cell-shape gates:
+`PERIODIC` requires `XYZ`; `ANALYTIC`/`MT`/`WAVELET` require `NONE` (and
+`WAVELET` requires a centered cubic cell with at least `1.0` angstrom clearance
+from cell faces; automatic isolated `WAVELET` boxes construct a centered cubic
+cell `max(span + 2*vacuum)`).
+
+### SCF numerical controls (`304`, `323`, `330`, `331`, `340`, software 0.6.1)
+
+- **`--eps-default` (`304`):** positive finite `QS/EPS_DEFAULT` override (auto:
+  `1e-10` for `ENERGY`/`ENERGY_FORCE`, `1e-12` for `GEO_OPT`/`CELL_OPT`,
+  `1e-14` for `VIBRATIONAL_ANALYSIS`).
+- **`--outer-scf` / `--no-outer-scf` (`323`):** toggles OT `&OUTER_SCF`
+  (default enabled; `--no-outer-scf` omits `&OUTER_SCF` under OT and rejects
+  diagonalization overrides).
+- **Density mixing (`330`/`331`, diagonalization only):** `--mixing-method`
+  supports `DIRECT_P_MIXING`, `BROYDEN_MIXING` (default), `PULAY_MIXING`,
+  `NEW_PULAY_MIXING` (target `2026.2`), and `KERKER_MIXING`. Tunable parameters:
+  `--mixing-alpha` in `(0, 1]` (default `0.4`), `--mixing-beta` (`bohr^-1`),
+  `--mixing-nbuffer` (`NBUFFER`, legacy `NBROYDEN` preserved for unmodified
+  default `BROYDEN_MIXING`), and `NEW_PULAY_MIXING`-only `--mixing-qk`,
+  `--mixing-qkappa`, `--mixing-qm` (`bohr^-1`). Rejected under OT.
+- **Smearing distributions (`340` / shortcut `6`, diagonalization only):**
+  `--smearing-method` selects `FERMI_DIRAC` (uses `--smearing` electronic
+  temperature in K) or target-`2026.2` `GAUSSIAN`, `METHFESSEL_PAXTON`, and
+  `MARZARI_VANDERBILT` (use `--smearing-sigma` in eV; requires explicit
+  `--added-mos` and warns if unset). Rejected under OT and hybrids.
+
+### Wavefunction and MOTION restart controls (`520`–`524`, software 0.6.1)
+
+Writing, backup retention, and reading remain three independent controls;
+cp2kkit never opens, checks, or modifies existing `.wfn`/`.kp`/`.restart` files:
+
+- **Writing (`520` / `522`):** `--wfn-restart-write` / `--no-wfn-restart-write`
+  (emits `&RESTART OFF` when disabled) and `--motion-restart-write` /
+  `--no-motion-restart-write` (optimization tasks).
+- **Backups (`521` / `523`):** `--wfn-restart-backup-copies N` and
+  `--motion-restart-backup-copies N` (nonnegative integers, default `0`;
+  nonzero values are rejected when the corresponding write switch is disabled).
+- **Reading (`524`):** `--scf-guess ATOMIC|RESTART|MOPAC|CORE|RANDOM` and
+  optional `--wfn-restart-file PATH` (emits `WFN_RESTART_FILE_NAME`; requires
+  explicit `--scf-guess RESTART` and is rejected for 602 CDD bundles so a
+  whole-system wavefunction path never leaks into fragment inputs).
+
+```bash
+cp2kkit generate-input slab.extxyz -o slab-mix.inp --scf diag --kpoints 2 2 1 \
+  --mixing-method NEW_PULAY_MIXING --mixing-alpha 0.2 --mixing-nbuffer 8 \
+  --smearing-method MARZARI_VANDERBILT --smearing-sigma 0.1 --added-mos 20 \
+  --wfn-restart-backup-copies 1
+cp2kkit generate-input slab.extxyz -o slab-restart.inp --scf diag --kpoints 2 2 1 \
+  --scf-guess RESTART --wfn-restart-file slab-RESTART.kp --no-wfn-restart-write
+```
+
+## Atomic population print controls (0.6.1)
+
+Opt-in DFT print blocks under `FORCE_EVAL/DFT/PRINT` (menu `630`; rejected for
+GFN-xTB):
+
+- **`--mulliken` / `--lowdin`:** enable `&MULLIKEN` / `&LOWDIN` (basis-set
+  sensitive).
+- **`--hirshfeld`:** enables `&HIRSHFELD`, with optional
+  `--hirshfeld-self-consistent` (`SELF_CONSISTENT T`),
+  `--hirshfeld-shape-function GAUSSIAN|DENSITY`, and
+  `--hirshfeld-reference-charge ATOMIC|MULLIKEN` (all sub-options require
+  `--hirshfeld`).
+- **`--voronoi`:** target-`2026.2` LibVori `&VORONOI` with `OUTPUT_TEXT T` and
+  optional `--voronoi-radii UNITY|VDW|COVALENT` (default `VDW`); requires the
+  explicit user build assertion `--libvori-available` (never probed).
+
+Explicit CP2K caveats preserved in generator warnings and manifests:
+- CP2K `HIRSHFELD/SELF_CONSISTENT` scales the full atomic shape function rather
+  than implementing Bultinck Hirshfeld-I pro-atom interpolation.
+- Molecular RESP is intentionally omitted because CP2K `&RESP` targets periodic/
+  surface grid constraints rather than standard isolated-molecule RESP.
+- LibVori `VORONOI` integrates total electron density without spin-channel
+  separation and writes frame tables to a separate `*.voronoi` file.
+
+Read-only parsing of RKS/UKS Mulliken, Lowdin, Hirshfeld (`.out`/`.log`), and
+LibVori `.voronoi` tables is provided by `cp2kkit populations` (TUI **5 / 5**;
+see [population schema](schema.md#atomic-population-observations-software-061)).
 
 ## Molecular vibrational inputs (0.4.3)
 
@@ -404,6 +493,11 @@ indices and fractional XYZ semantics. Old configs without the setting stay
 unconstrained. No CP2K execution or convergence guarantee is implied.
 
 ## Restart hints and optimization output (0.2.7 follow-up)
+
+*Update (`0.6.1`):* Explicit restart switches (`520`–`524`), backup copy counts,
+and `SCF_GUESS`/`WFN_RESTART_FILE_NAME` are now configurable as documented in
+[SCF, restart, and Poisson controls](#scf-restart-and-poisson-controls-060061);
+the `0.2.8` defaults below remain unchanged when those controls are omitted.
 
 Updated within retained **0.2.8**: generated inputs retain only the opening
 generator/Multiwfn comments and citations. Explanations remain in review/docs/JSON.

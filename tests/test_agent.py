@@ -46,6 +46,8 @@ class AgentToolContractTests(unittest.TestCase):
                 "cp2kkit_inspect_structure",
                 "cp2kkit_parse_vibration",
                 "cp2kkit_check_cube",
+                "cp2kkit_parse_populations",
+                "cp2kkit_compute_thermochemistry",
                 "cp2kkit_preview_input",
                 "cp2kkit_publish_input",
             ],

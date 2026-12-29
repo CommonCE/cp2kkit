@@ -49,7 +49,8 @@ def resolve_extra_cubes(settings, *, all_electron, electrons, uks, stride):
     if active and settings.kpoints != (1, 1, 1):
         raise KitError('Potential/orbital CUBE output currently supports Gamma only')
     if settings.mo_cubes:
-        if settings.smearing is not None:
+        from .scf_settings import smearing_requested
+        if smearing_requested(settings):
             raise KitError('Frontier-orbital CUBEs do not support smearing; occupations are ambiguous')
         occupied = [(electrons+settings.multiplicity-1)//2,
                     (electrons-settings.multiplicity+1)//2] if uks else [electrons//2]

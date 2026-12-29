@@ -19,31 +19,89 @@ and migration decision, rather than silently reusing this contract. Conservative
 text-quality fixes are documented separately from schema compatibility.
 Structure and generated-input contracts are not changed by this batch.
 
-## Shermo thermochemistry (software 0.4.5, extended in 0.4.7)
+## Thermochemistry: built-in (0.6.1) and external Shermo (0.4.5, extended in 0.4.7)
 
-`operation: "shermo_thermochemistry"` uses schema 0.1.0. It separates printed
-reference energy, ZPE, corrections and corrected totals (Hartree) and records
-conditions, processing parameters, and line evidence. Software 0.4.7 adds
-`thermo_model` (`"ideal-gas"` or `"vibrational-only"`), `imode` (`0` or `1`) and
-`warnings`, sets `standard_state` to `"vibrational_only_no_translation_rotation"`
-and `point_group`/`rotational_symmetry_number`/`linear` to `null` for `imode=1`,
-and records `periodicity`, `thermo_model`, `hessian_atom_scope` and `active_atoms`
-inside managed `cp2k_reference` (plus selected-segment `atom_count`,
-`periodicity`, `electronic_entropic_energy`, `smearing_free_energy_correction`,
-`extrapolated_t0_energy` and `extrapolated_sigma0_energy` provenance inside
-`cp2k_single_point`, keeping missing values `null`). CP2K
-association and external process metadata are present only for a managed
-invocation. See the [Shermo contract](shermo-thermochemistry.md).
+- **Built-in (`operation: "builtin_thermochemistry"`, `backend: "builtin"`,
+  default since `0.6.1`):** uses schema `0.1.0` and reports `thermo_model`
+  (`"ideal-gas"` or `"vibrational-only"`), `standard_state`, `temperature`
+  (`K`), `pressure` (`atm`), `rotational_symmetry_number`,
+  `rotational_symmetry_origin`, `linear`, `inertia`, `mode_count`,
+  `damped_low_frequency_mode_count`, `low_frequency_treatment`
+  (`"harmonic"`/`"grimme"`/`"truhlar"`), `low_frequency_cutoff` (`cm^-1` or
+  `null`), `grimme_b_av_kg_m2`, `low_frequency_formula`, `frequency_scales`,
+  Hartree `electronic_energy`, `zero_point_energy`, `thermal_corrections`
+  (`U`/`H`/`G`), `corrected_totals` (`U`/`H`/`G`), `entropy`,
+  `heat_capacity_cv`, `heat_capacity_cp`, per-channel `components`, `warnings`,
+  and `cp2k_reference` (when invoked on CP2K files).
+- **External Shermo (`operation: "shermo_thermochemistry"`):** uses schema
+  `0.1.0`, separates printed reference energy, ZPE, corrections, and corrected
+  totals (Hartree), and records conditions, `thermo_model`, `imode` (`0`/`1`),
+  `standard_state`, `point_group`/`rotational_symmetry_number`/`linear` (`null`
+  for `imode=1`), `warnings`, and line evidence. Managed runs add
+  `cp2k_reference` (including selected-segment single-point smearing/entropy,
+  atom-count, and periodicity provenance) and `external_run`; `shermo-read`
+  omits both. See [thermochemistry contract](shermo-thermochemistry.md).
 
-## Vibrational result observations (since software 0.4.4, extended in 0.4.7)
+## Atomic population observations (software 0.6.1)
 
-The distinct `operation: "vibration_observation"` uses schema **0.1.0** and
-does not add fields to `Run` or reinterpret input manifests. It carries a selected
-segment/block, source and parser identity, frequency quantities in `cm^-1`,
-printed mode IDs/tokens when available, additive `periodicity`,
-`periodicity_sources` and `rotovibrational_vectors` (since 0.4.7), and independent
-text completeness and program-end evidence. See the [result contract](vibration-results-contract.md)
-for fields, nullability, classification, CSV and eligibility for strict mode.
+`operation: "population_observation"` uses schema `0.1.0` and records `parser`,
+`software`, `software_version`, `run_type`, `source` (`path`/`sha256`/
+`size_bytes`), `source_format` (`"cp2k_output"` or `"libvori_voronoi"`),
+`table_count`, `methods_found`, `all_complete`, `warnings`, and `tables[]`.
+Each table carries `method` (`mulliken`/`lowdin`/`hirshfeld`/`voronoi`),
+1-based `segment` and `occurrence`, `spin_polarized`, `heading`/`footer` line
+evidence, nullable `step`/`time_fs`, `atoms[]` (`atom_index`, `element`, `kind`,
+`net_charge`, and method/spin-specific `population`, `population_alpha`,
+`population_beta`, `spin_moment`, `reference_charge`, `atomic_number`,
+`radius_angstrom`, `voronoi_volume_angstrom3`, `z_eff`, `dipole_au`, `line`),
+`reported_totals`, `computed_sums`, `charge_sum_discrepancy`, `complete`,
+`diagnostics`, and `warnings`.
+
+Long-form CSV (`populations --format csv`) uses fixed columns:
+`source`, `method`, `segment`, `occurrence`, `step`, `complete`,
+`spin_polarized`, `atom_index`, `element`, `kind`, `population`,
+`population_alpha`, `population_beta`, `spin_moment`, `reference_charge`,
+`net_charge`, `voronoi_volume_angstrom3`, `z_eff`, `line`.
+
+## Vibrational result observations and IR spectra (0.4.4, extended in 0.4.7 and 0.6.1)
+
+- `operation: "vibration_observation"` uses schema **0.1.0** without altering
+  `Run` or input manifests. It carries selected `segment`/`block`, source and
+  parser identity, frequency quantities in `cm^-1`, printed mode IDs/tokens,
+  `periodicity`, `periodicity_sources`, `rotovibrational_vectors`, and
+  independent textual completeness and program-end evidence. Since **0.6.1**,
+  when `VIB|IR int (KM/Mole)` rows are present, JSON conditionally adds
+  `ir_intensity_unit: "km/mol"` and `ir_intensities` (list aligned 1:1 with
+  `modes`, `null` where absent); legacy CSV columns remain unchanged.
+- `operation: "ir_spectrum"` (software **0.6.1**) uses schema **0.1.0** and
+  records `source`, `segment`, `block`, `strict_vibration_passed`, `lineshape`
+  (`"lorentzian"`/`"gaussian"`), `normalization`, `fwhm_cm_1`,
+  `frequency_scale`, `range_cm_1`, `points`, `wavenumber_unit`,
+  `peak_intensity_unit`, `broadened_intensity_unit`, `peak_count`,
+  `excluded_nonpositive_count`, `max_broadened_intensity`, `peaks[]`,
+  `warnings`, plus optional `csv_path`/`png_path` when exported (dense grid
+  arrays live in the CSV columns `wavenumber_cm_1`,
+  `intensity_km_mol_per_cm_1`, `relative_intensity`). See
+  [vibrational results and IR spectra](vibration-results-contract.md).
+
+## Generated input JSON: SCF, restart, Poisson, and population controls (software 0.6.0–0.6.1)
+
+Additive optional manifest keys under schema `0.1.0` (existing fields and
+defaults remain unchanged):
+
+- `poisson_solver_origin` (`0.6.0`): origin label (`user_explicit`,
+  `task_preset`, or `default`) paired with existing top-level `poisson_solver`.
+- `scf_controls` (`0.6.1`): resolved `eps_default` + `eps_default_origin`,
+  `outer_scf_enabled`, nullable `mixing` (`method`, `alpha`, `beta`, `nbuffer`,
+  `qk`, `qkappa`, `qm`, `origin`), and nullable `smearing` (`method`,
+  `electronic_temperature_k`, `sigma_ev`).
+- `restart_template` / `wavefunction_output` / `motion_output` (`0.6.1`):
+  reflect explicit `scf_guess`, `wfn_restart_file` (`emitted`,
+  `filename_emitted`), `restart_enabled`, and `restart_backup_copies` (`null`
+  when writing is disabled).
+- `population_output` (`0.6.1`): resolved `enabled`, `mulliken`, `lowdin`,
+  `hirshfeld` (`enabled`, `self_consistent`, `shape_function`,
+  `reference_charge`), and `voronoi` (`enabled`, `radii`, `libvori_available`).
 
 ## Generated vibrational inputs (software 0.4.3, extended in 0.4.7)
 

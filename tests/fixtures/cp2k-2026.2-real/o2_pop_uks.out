@@ -1,0 +1,118 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         4
+ DBCSR| OMP: Max number of threads                                             4
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                          example-host
+ **    ****   ******    PROGRAM STARTED BY                          example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                                    /example/cp2k/data
+ CP2K| Input file name                                                o2_pop.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                         o2
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| CPU model name                                              Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   1
+                             - Atoms:                                          2
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        max_scf:                                              25
+                        eps_scf:                                        1.00E-05
+                        Outer loop SCF in use 
+                        eps_scf                                         1.00E-05
+                        max_scf                                               20
+
+ Spin 1
+
+ Number of electrons:                                                          7
+ Number of occupied orbitals:                                                  7
+ Number of molecular orbitals:                                                 7
+
+ Spin 2
+
+ Number of electrons:                                                          5
+ Number of occupied orbitals:                                                  5
+ Number of molecular orbitals:                                                 5
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 OT DIIS     0.15E+00    0.5     0.21912462       -30.4766814334 -3.05E+01
+    20 OT DIIS     0.15E+00    0.3     0.00000821       -31.9281243090 -7.71E-09
+
+  *** SCF run converged in    20 steps ***
+
+  Total energy:                                               -31.92812430903586
+
+  outer SCF iter =    1 RMS gradient =   0.82E-05 energy =        -31.9281243090
+  outer SCF loop converged in   1 iterations or   20 steps
+
+  Integrated spin density:                                          1.9999986995
+  Integrated absolute spin density:                                 2.0352872309
+  Ideal and single determinant S**2 :                    2.000000       2.005467
+
+ !-----------------------------------------------------------------------------!
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     O        1         3.500007     2.499991     0.000002     1.000015
+       2     O        1         3.499993     2.500009    -0.000002     0.999985
+ # Total charge and spin        7.000000     5.000000     0.000000     2.000000
+
+ !-----------------------------------------------------------------------------!
+
+ !-----------------------------------------------------------------------------!
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population       Spin moment  Net charge
+      1       O      1       6.000    3.500   2.500            1.000      0.000
+      2       O      1       6.000    3.500   2.500            1.000     -0.000
+
+  Total Charge                                                            0.000
+ !-----------------------------------------------------------------------------!
+ 
+ VORONOI| Collecting electron density from MPI ranks and sending to library...
+ VORONOI| Voronoi integration finished.
+
+
+ LOWDIN POPULATION ANALYSIS
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     O        1         3.500005     2.499990     0.000005     1.000016
+       2     O        1         3.499995     2.500010    -0.000005     0.999984
+ # Total charge and spin        7.000000     5.000000     0.000000     2.000000
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -31.928124309035859
+
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                              example-host
+ **    ****   ******    PROGRAM RAN BY                              example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

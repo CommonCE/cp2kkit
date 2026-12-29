@@ -42,6 +42,35 @@ from .admm import validate_admm, resolve_admm, admm_lines
 from .ri_hfx import validate_ri_hfx, resolve_ri_hfx, ri_dft_lines, acceleration_capabilities, qs_eps_default
 from .auxiliary_basis import DEFAULT_AUXILIARY_BASIS, auxiliary_option, parse_auxiliary_basis
 from .cube_output import PRINT_EACH, validate_cube_requests, resolve_extra_cubes, extra_cube_lines
+from .scf_settings import (
+    MIXING_METHODS,
+    SMEARING_METHODS,
+    ScfConfig,
+    render_mixing_lines,
+    render_outer_scf_lines,
+    render_smearing_lines,
+    resolve_scf_config,
+    scf_manifest_section,
+    smearing_requested,
+)
+from .restart_settings import (
+    SCF_GUESS_CHOICES,
+    RestartConfig,
+    render_motion_print_restart_lines,
+    render_scf_guess_lines,
+    render_scf_print_restart_lines,
+    render_wfn_restart_file_lines,
+    resolve_restart_config,
+    restart_template_manifest,
+    wavefunction_output_manifest,
+)
+from .population import (
+    PopulationConfig,
+    population_manifest_section,
+    render_population_lines,
+    resolve_population_config,
+    validate_population_raw,
+)
 from . import vibration
 
 MULTIWFN_CITATIONS = (
@@ -157,6 +186,32 @@ class InputSettings:
     mo_nhomo: int = 1  # Per-spin frontier counts; zero omits this class.
     mo_nlumo: int = 1
     vibration_displacement_bohr: float | None = None  # auto: explicit native DX 0.01 bohr
+    eps_default: float | None = None  # auto: task default (1e-10 ENERGY, 1e-12 OPT, 1e-14 VIB)
+    outer_scf: bool = True  # OT outer SCF section toggle (default on)
+    mixing_method: str | None = None  # diag only; auto: BROYDEN_MIXING
+    mixing_alpha: float | None = None  # diag only; auto: 0.4
+    mixing_beta: float | None = None  # diag only [bohr^-1]
+    mixing_nbuffer: int | None = None  # diag only; auto: 8 for BROYDEN_MIXING
+    mixing_qk: float | None = None  # NEW_PULAY_MIXING only [bohr^-1]
+    mixing_qkappa: float | None = None  # NEW_PULAY_MIXING only [bohr^-1]
+    mixing_qm: float | None = None  # NEW_PULAY_MIXING only [bohr^-1]
+    smearing_method: str | None = None  # auto: FERMI_DIRAC when smearing is set; GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT
+    smearing_sigma: float | None = None  # eV; for GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT
+    wfn_restart_write: bool = True  # SCF/PRINT/RESTART toggle
+    wfn_restart_backup_copies: int = 0  # SCF/PRINT/RESTART BACKUP_COPIES
+    motion_restart_write: bool = True  # MOTION/PRINT/RESTART toggle (optimization tasks)
+    motion_restart_backup_copies: int = 0  # MOTION/PRINT/RESTART BACKUP_COPIES
+    scf_guess: str | None = None  # auto: omit SCF_GUESS; explicit ATOMIC/RESTART/MOPAC/CORE/RANDOM
+    wfn_restart_file: str | None = None  # WFN_RESTART_FILE_NAME (requires scf_guess=RESTART; never opened)
+    mulliken: bool = False  # FORCE_EVAL/DFT/PRINT/MULLIKEN
+    lowdin: bool = False  # FORCE_EVAL/DFT/PRINT/LOWDIN
+    hirshfeld: bool = False  # FORCE_EVAL/DFT/PRINT/HIRSHFELD
+    hirshfeld_self_consistent: bool = False  # CP2K SELF_CONSISTENT (scales full shape function)
+    hirshfeld_shape_function: str | None = None  # auto: GAUSSIAN; or DENSITY
+    hirshfeld_reference_charge: str | None = None  # auto: ATOMIC; or MULLIKEN
+    voronoi: bool = False  # FORCE_EVAL/DFT/PRINT/VORONOI (requires libvori_available)
+    voronoi_radii: str | None = None  # auto: VDW; or UNITY/COVALENT
+    libvori_available: bool = False  # User build assertion for LibVori, never probed.
 
     @classmethod
     def from_config(cls, values, source_version=None):
@@ -194,6 +249,14 @@ class InputSettings:
                 raise KitError(f'Unsupported poisson_solver: {raw_solver}')
             cleaned_solver = raw_solver.strip()
             values['poisson_solver'] = None if cleaned_solver.lower() == 'auto' else cleaned_solver.upper()
+        for upper_field in ('mixing_method', 'smearing_method', 'scf_guess',
+                            'hirshfeld_shape_function', 'hirshfeld_reference_charge', 'voronoi_radii'):
+            if values.get(upper_field) is not None:
+                raw_val = values[upper_field]
+                if not isinstance(raw_val, str):
+                    raise KitError(f'Unsupported {upper_field}: {raw_val}')
+                cleaned = raw_val.strip()
+                values[upper_field] = None if cleaned.lower() == 'auto' else cleaned.upper()
         for name in ('cell', 'kpoints', 'cube_stride', 'basis_files', 'potential_files', 'aux_basis_files'):
             if values.get(name) is not None:
                 values[name] = tuple(values[name])
@@ -385,9 +448,9 @@ def motion_lines(s, fixed_atoms):
             lines += ["      LIST "+" ".join(map(str, fixed_atoms[i:i+20])) for i in range(0, len(fixed_atoms), 20)]
             lines += ["    &END FIXED_ATOMS", "  &END CONSTRAINT"]
         lines += ["  &PRINT", "    &TRAJECTORY",
-                  f"      FORMAT {s.trajectory_format}", "    &END TRAJECTORY", "    &RESTART",
-                  "      BACKUP_COPIES 0",
-                  "    &END RESTART", "  &END PRINT", "&END MOTION"]
+                  f"      FORMAT {s.trajectory_format}", "    &END TRAJECTORY",
+                  *render_motion_print_restart_lines(s.motion_restart_write, s.motion_restart_backup_copies),
+                  "  &END PRINT", "&END MOTION"]
     elif s.run_type == vibration.TASK and fixed_atoms:
         lines += ["&MOTION", "  &CONSTRAINT", "    &FIXED_ATOMS",
                   "      COMPONENTS_TO_FIX XYZ"]
@@ -434,6 +497,9 @@ class DFTInputPlan:
     electrons: int
     eps_scf: float
     effective_qs_eps: float
+    scf_config: ScfConfig
+    restart_config: RestartConfig
+    population_config: PopulationConfig
     solver: str
     solver_origin: str
     optimizing: bool
@@ -483,7 +549,7 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
                 project=project,
                 max_scf=settings.max_scf if settings.max_scf is not None else (25 if settings.scf == 'ot' else 128),
                 added_mos=settings.added_mos if settings.added_mos is not None else
-                (max(30, (len(structure.symbols)+1)//2) if settings.scf == 'diag' and settings.smearing is not None else 0))
+                (max(30, (len(structure.symbols)+1)//2) if settings.scf == 'diag' and smearing_requested(settings) else 0))
     validate_admm(s)
     validate_ri_hfx(s)
     if s.multiplicity is None:
@@ -573,15 +639,15 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     vib = vibration.resolve(s, periodic=periodic, all_electron=all_electron,
                             elements=elements, cell=cell, positions=positions, fixed_atoms=fixed_atoms)
     poisson_warnings = [] if vib else validate_poisson_cell(solver, periodic, cell, positions)
-    effective_qs_eps = vibration.EPS_DEFAULT if vib else qs_eps_default(s.run_type)
     if s.kpoints != (1, 1, 1) and (periodic != "XYZ" or s.scf != "diag"):
         raise KitError("Non-Gamma kpoints require XYZ periodicity and diagonalization (--scf diag)")
     if s.scf == "ot" and s.added_mos != 0:
         raise KitError("OT does not support added_mos; use diagonalization or --added-mos 0")
-    if s.smearing is not None:
-        positive(s.smearing, "smearing temperature")
-        if s.scf != "diag" or s.added_mos < 1:
-            raise KitError("Smearing requires diagonalization and positive added_mos")
+    scf_config = resolve_scf_config(s, vib_eps_default=vibration.EPS_DEFAULT if vib else None)
+    effective_qs_eps = scf_config.eps_default
+    restart_filename = s.project+'-RESTART'+('.wfn' if s.kpoints == (1, 1, 1) else '.kp')
+    restart_config = resolve_restart_config(s, default_restart_filename=restart_filename, optimizing=optimizing)
+    population_config, population_warnings = resolve_population_config(s)
     if vib:
         solver = vib['poisson_solver']
         solver_origin = vib['poisson_solver_origin']
@@ -590,13 +656,15 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     warnings.extend(method_warnings)
     warnings.extend(cube_warnings)
     warnings.extend(poisson_warnings)
+    warnings.extend(scf_config.warnings)
     if vib:
         warnings.extend(vibration.PERIODIC_WARNINGS if vib['scope'] == 'periodic_partial_hessian' else vibration.WARNINGS)
         if uks:
             warnings.append(vibration.UKS_WARNING)
-        if s.scf == 'diag' and s.smearing is not None:
+        if s.scf == 'diag' and scf_config.smearing is not None:
             warnings.append(vibration.SMEARING_WARNING)
-    warnings.append('SCF/PRINT/RESTART BACKUP_COPIES 0 disables wavefunction restart backups, not restart writing; archive existing wavefunctions before running in a reused directory.')
+    warnings.extend(restart_config.warnings)
+    warnings.extend(population_warnings)
     if s.fixed_atoms != 'off' and not constraints_active:
         warnings.append('Fixed-atom selection is retained but inactive outside GEO_OPT/CELL_OPT and periodic partial-Hessian VIBRATIONAL_ANALYSIS.')
     if fixed_atoms and s.run_type == 'CELL_OPT':
@@ -604,7 +672,6 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     if fixed_atoms and len(fixed_atoms) == len(structure.symbols):
         warnings.append('All atoms are fixed; no internal atomic degrees of freedom remain. This is not evidence of optimized geometry.')
     if optimizing:
-        warnings.append('MOTION/PRINT/RESTART BACKUP_COPIES 0 disables restart backup copies, not restart writing; archive restart files before running in a reused directory.')
         if s.trajectory_format == 'XYZ' and periodic != 'NONE':
             warnings.append('XYZ trajectories do not retain changing cell vectors; choose EXTXYZ or PDB when cell information is needed. PDB has limited coordinate precision.')
     if gapw:
@@ -621,7 +688,7 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
         warnings.append("Low-dimensional ANALYTIC Poisson solver converges slowly; check vacuum and electrostatic convergence.")
     if s.scf == "ot":
         warnings.append("OT without smearing is intended for gapped systems, not metals.")
-    if s.scf == 'diag' and s.smearing is not None and settings.added_mos is None:
+    if s.scf == 'diag' and scf_config.smearing is not None and settings.added_mos is None:
         warnings.append("Automatic ADDED_MOS = max(30, NINT(atom_count/2)) follows Multiwfn's smearing heuristic (usually for 300 K); verify enough unoccupied states for this system/temperature.")
     if structure.source.get('selective_dynamics') and any('F' in flags for flags in structure.source['selective_dynamics']):
         warnings.append("POSCAR selective-dynamics constraints are recorded in source metadata but NOT inherited in this new CP2K input.")
@@ -705,7 +772,6 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     if not data_checked:
         reason = 'actual all-electron basis/nuclear potential files' if all_electron else 'actual basis/potential files or basis q matching'
         warnings.append(f'UNVERIFIED TEMPLATE: {reason} have not all been checked. Supply --data-dir or explicit files; catalog evidence is not an installed-data or runtime validation.')
-    restart_filename = s.project+'-RESTART'+('.wfn' if s.kpoints == (1, 1, 1) else '.kp')
     # Only files with orbital records qualify for portable UZH aliases; an
     # auxiliary-only file must not pass all() on an empty orbital selection.
     # Resolved source paths/hashes stay in provenance.
@@ -768,6 +834,9 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
         electrons=electrons,
         eps_scf=eps,
         effective_qs_eps=effective_qs_eps,
+        scf_config=scf_config,
+        restart_config=restart_config,
+        population_config=population_config,
         solver=solver,
         solver_origin=solver_origin,
         optimizing=optimizing,
@@ -805,29 +874,28 @@ def render_dft_input(plan: DFTInputPlan) -> str:
     if s.run_type == "CELL_OPT":
         lines.append("  STRESS_TENSOR ANALYTICAL")
     lines += ['  &DFT', *(f'    BASIS_SET_FILE_NAME {cp2k_long_path(file)}' for file in plan.emitted_basis_files),
-              f'    POTENTIAL_FILE_NAME {cp2k_long_path(plan.emitted_potential)}', f"    CHARGE {s.charge}",
+              f'    POTENTIAL_FILE_NAME {cp2k_long_path(plan.emitted_potential)}',
+              *render_wfn_restart_file_lines(plan.restart_config), f"    CHARGE {s.charge}",
               f"    MULTIPLICITY {s.multiplicity}", f"    UKS {'T' if plan.uks else 'F'}", *ri_dft_lines(plan.hfx),
               "    &QS", f"      METHOD {plan.qs_method}", f"      EPS_DEFAULT {scientific_number(plan.effective_qs_eps)}",
               *(f"      {key} {scientific_number(value)}" for key, value in (plan.gapw['qs'] if plan.gapw else {}).items()), "    &END QS",
               "    &MGRID", f"      CUTOFF [Ry] {num(s.cutoff)}", f"      REL_CUTOFF [Ry] {num(s.rel_cutoff)}",
               *([f"      NGRIDS {plan.ngrids}"] if plan.ngrids is not None else []), "    &END MGRID",
               "    &POISSON", f"      PERIODIC {plan.periodic}", f"      POISSON_SOLVER {plan.solver}", "    &END POISSON",
-              "    &SCF", f"      EPS_SCF {scientific_number(plan.eps_scf)}", f"      MAX_SCF {s.max_scf}"]
+              "    &SCF", *render_scf_guess_lines(plan.restart_config),
+              f"      EPS_SCF {scientific_number(plan.eps_scf)}", f"      MAX_SCF {s.max_scf}"]
     if plan.hubbard:
         # PLUS_U_METHOD belongs in DFT, not SCF; insert before &QS.
         lines.insert(lines.index('    &QS'), '    PLUS_U_METHOD MULLIKEN')
     if s.scf == "ot":
         lines += ["      &OT", "        PRECONDITIONER FULL_ALL", "        MINIMIZER DIIS",
                   f"        ALGORITHM {plan.ot_algorithm}", "      &END OT",
-                  "      &OUTER_SCF", f"        EPS_SCF {scientific_number(plan.eps_scf)}", f"        MAX_SCF {s.max_outer_scf}", "      &END OUTER_SCF"]
+                  *render_outer_scf_lines(plan.scf_config, scientific_number(plan.eps_scf))]
     else:
         added_mos = ' '.join([str(s.added_mos)] * (2 if plan.uks else 1))
         lines += [f"      ADDED_MOS {added_mos}", "      &DIAGONALIZATION", "        ALGORITHM STANDARD", "      &END DIAGONALIZATION",
-                  "      &MIXING", "        METHOD BROYDEN_MIXING", "        ALPHA 0.4", "        NBROYDEN 8", "      &END MIXING"]
-        if s.smearing is not None:
-            lines += ["      &SMEAR", "        METHOD FERMI_DIRAC", f"        ELECTRONIC_TEMPERATURE [K] {num(s.smearing)}", "      &END SMEAR"]
-    lines += ['      &PRINT', '        &RESTART', '          BACKUP_COPIES 0',
-              '        &END RESTART', '      &END PRINT', '    &END SCF', *admm_lines(plan.admm),
+                  *render_mixing_lines(plan.scf_config), *render_smearing_lines(plan.scf_config)]
+    lines += [*render_scf_print_restart_lines(plan.restart_config), '    &END SCF', *admm_lines(plan.admm),
               '    &XC', *xc_lines(s.functional, plan.method_profile), *hf_lines(plan.hfx)]
     if s.dispersion != "none":
         lines += ["      &VDW_POTENTIAL", "        POTENTIAL_TYPE PAIR_POTENTIAL", "        &PAIR_POTENTIAL",
@@ -844,7 +912,7 @@ def render_dft_input(plan: DFTInputPlan) -> str:
     lines += ["    &END XC"]
     if s.kpoints != (1, 1, 1):
         lines += ["    &KPOINTS", "      SCHEME MONKHORST-PACK " + " ".join(map(str, s.kpoints)), "    &END KPOINTS"]
-    if plan.density_enabled or s.hartree_potential or s.mo_cubes:
+    if plan.density_enabled or s.hartree_potential or s.mo_cubes or plan.population_config.any_enabled:
         lines += ["    &PRINT"]
         if plan.density_enabled:
             lines += ["      &E_DENSITY_CUBE ON",
@@ -853,6 +921,7 @@ def render_dft_input(plan: DFTInputPlan) -> str:
             lines += [f"          {key} {value}" for key, value in plan.density_each.items()]
             lines += ["        &END EACH", "      &END E_DENSITY_CUBE"]
         lines += extra_cube_lines(plan.extra_cubes)
+        lines += render_population_lines(plan.population_config)
         lines += ["    &END PRINT"]
     lines += ["  &END DFT", "  &SUBSYS", "    &CELL"]
     lines += [f"      {axis}" + "".join(f" {v:14.8f}" for v in row) for axis, row in zip("ABC", plan.cell)]
@@ -905,16 +974,12 @@ def build_dft_manifest(plan: DFTInputPlan, text: str | None = None) -> dict:
                                      'scope': 'selected-entry structure, aliases, nuclear charges and source bytes only' if plan.all_electron
                                               else 'selected-entry structure, aliases, q and source bytes only',
                                      'runtime_validated': False, 'runnable_verified': False},
-                "effective_eps_scf": plan.eps_scf, "poisson_solver": plan.solver,
+                "effective_eps_scf": plan.eps_scf, "scf_controls": scf_manifest_section(plan.scf_config),
+                "poisson_solver": plan.solver,
                 "poisson_solver_origin": plan.solver_origin,
                 "vibrational_analysis": copy.deepcopy(plan.vib),
-                "restart_template": {"filename": plan.restart_filename, "scf_guess": "RESTART",
-                                     "enabled": False, "emitted": False, "filename_commented": False, "guess_commented": False,
-                                     "naming_basis": "PROJECT and Gamma/non-Gamma default restart naming",
-                                     "runtime_verified": False},
-                "wavefunction_output": {"restart_enabled": True, "restart_backup_copies": 0,
-                                        "section": "FORCE_EVAL/DFT/SCF/PRINT/RESTART",
-                                        "runtime_validated": False},
+                "restart_template": restart_template_manifest(plan.restart_config),
+                "wavefunction_output": wavefunction_output_manifest(plan.restart_config),
                 "force_output": {"explicit_print": plan.explicit_forces,
                                  "section": "FORCE_EVAL/PRINT/FORCES" if plan.explicit_forces else None,
                                  "destination": "__STD_OUT__" if plan.explicit_forces else None,
@@ -922,7 +987,12 @@ def build_dft_manifest(plan: DFTInputPlan, text: str | None = None) -> dict:
                                  "runtime_validated": False},
                 "motion_output": {"enabled": plan.optimizing,
                                   "trajectory_format": s.trajectory_format if plan.optimizing else None,
-                                  "restart_backup_copies": 0 if plan.optimizing else None,
+                                  "restart_enabled": plan.restart_config.motion_restart_write if plan.optimizing else None,
+                                  "restart_backup_copies": (
+                                      plan.restart_config.motion_restart_backup_copies
+                                      if plan.optimizing and plan.restart_config.motion_restart_write
+                                      else None
+                                  ),
                                   "trust_radius_angstrom": s.trust_radius if plan.optimizing and s.optimizer in {'BFGS', 'LBFGS'} else None},
                 "constraints": {"enabled": bool(plan.fixed_atoms), "fixed_atoms": list(plan.fixed_atoms),
                                 "index_base": 1, "index_reference": "generated_structure atom order after source expansion/frame selection",
@@ -931,6 +1001,7 @@ def build_dft_manifest(plan: DFTInputPlan, text: str | None = None) -> dict:
                                 "keyword_reference": dict(CONSTRAINT_REFERENCE) if plan.fixed_atoms else None,
                                 "runtime_validated": False},
                 "extra_cube_output": copy.deepcopy(plan.extra_cubes),
+                "population_output": population_manifest_section(plan.population_config),
                 "density_output": {"enabled": bool(plan.density_enabled),
                                    "electron_density": bool(plan.density_enabled),
                                    "spin_density": bool(plan.density_enabled and plan.uks),

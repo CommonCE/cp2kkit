@@ -1,4 +1,4 @@
-# cp2kkit v0.6.0 architecture
+# cp2kkit v0.6.1 architecture
 
 ## Design principles
 
@@ -52,25 +52,36 @@ interpretation or changing force calculations. This module is generation only,
 with no task execution or automatic optimization-to-frequency chain. See
 [task scope](input-generation.md#molecular-vibrational-inputs-043).
 
-## Vibrational result observations (0.4.4, extended in 0.4.7)
+## Vibrational result observations and IR spectra (0.4.4, extended in 0.4.7 and 0.6.1)
 
 `vibration_results.py` owns the bounded CP2K 2026.2 table parser (isolated
-molecular and periodic `XYZ` partial-Hessian outputs), textual completeness,
-threshold classification and deterministic JSON/CSV. CLI and main TUI use the
-same report and exclusive writer. It shares numerical and evidence helpers, not
-the GEO_OPT result/quality model or generation policy. See the
-[result contract](vibration-results-contract.md).
+molecular and periodic `XYZ` partial-Hessian frequencies plus `VIB|IR int
+(KM/Mole)` rows since `0.6.1`), textual completeness, threshold classification,
+and deterministic JSON/CSV. `ir_spectrum.py` (0.6.1) adds pure-stdlib
+Lorentzian/Gaussian broadening to CSV/JSON with optional Matplotlib PNG export.
+See [vibrational results and IR spectra](vibration-results-contract.md).
 
-## External thermochemistry (0.4.5, extended in 0.4.7)
+## Thermochemistry (built-in 0.6.1 and external Shermo 0.4.5/0.4.7)
 
-`thermochemistry.py` validates the selected CP2K result, explicit geometry,
-explicit masses and (for `vibrational-only` / `imode=1`) active-atom selection,
-prepares a temporary Shermo exchange input, invokes a caller-selected local
-executable (`imode=0` or `imode=1`) and parses its stdout. Managed execution and
-read-only import share one output parser; normal CP2K result observation invokes
-neither. Inputs, process metadata and derived values remain separate; no code is
-bundled from Shermo and no scheduler/general execution service is introduced.
-See the [thermochemistry contract](shermo-thermochemistry.md).
+`thermo_builtin.py` (default since `0.6.1`) implements pure-stdlib RRHO and
+Shermo-aligned quasi-harmonic (`grimme` / `truhlar`) thermochemistry for
+`ideal-gas` and `vibrational-only` models. `thermochemistry.py` retains the
+explicit external Shermo 2.6.2 adapter (`imode=0` / `imode=1`) and read-only
+`shermo-read` stdout importer. Both share the same strict CP2K vibration,
+single-point smearing/entropy, periodicity, explicit mass, and active-atom
+validation gates without running CP2K or invoking Shermo automatically. See
+[thermochemistry contract](shermo-thermochemistry.md).
+
+## SCF, restart, and atomic population subdomains (0.6.1)
+
+`scf_settings.py` (`EPS_DEFAULT`, OT `OUTER_SCF`, diagonalization density
+mixing, and `FERMI_DIRAC`/`GAUSSIAN`/`METHFESSEL_PAXTON`/`MARZARI_VANDERBILT`
+smearing), `restart_settings.py` (independent WFN/MOTION restart writing,
+backup counts, and `SCF_GUESS`/`WFN_RESTART_FILE_NAME`), and `population.py`
+(opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi print blocks) isolate new
+input domains outside `inputgen.py` while keeping `0.6.0` defaults
+byte-identical. `population_results.py` provides read-only RKS/UKS `.out`/`.log`
+and LibVori `.voronoi` charge-table parsing with exclusive JSON/CSV export.
 
 ## Standalone X11 and headless viewer integration (0.4.8, extended in 0.5.1)
 
@@ -90,30 +101,24 @@ CLI operations remain non-interactive by default; missing viewer binaries raise
 `MissingDependency` (exit code 6). The viewer opens all inputs read-only and
 never parses CP2K `.out` files or runs calculations.
 
-## Optional local MCP adapter (AGENT-1 in 0.5.4, AGENT-2 in 0.6.0)
+## Optional local MCP adapter (0.5.4–0.6.1, tool contract 1.2.0)
 
-`agent_workspace.py`, `agent.py`, `_agent_worker.py`, and `mcp_server.py`
-provide the optional local stdio MCP surface (`tool-contract 1.1.0`) without
-adding runtime dependencies to the core or changing existing CLI/TUI/exchange
-contracts. Core modules (`io.py`, `discovery.py`, `parser.py`, `quality.py`,
-`structure.py`, `structure_formats.py`, `vibration_results.py`, `cube.py`,
-`inputgen.py`, `xtb.py`, `density_workflow.py`) never import Agent or MCP
-modules; instead, shared text/stream helpers (`io.decode_utf8_with_provenance`,
-`discovery.classify_output_text`, `parser.parse_output_text`,
-`structure.read_structure_text`, `vibration_results.parse_vibration_text`,
-`cube.CubeReader(..., stream=...)`) and the ARC-3 generator pipeline
-(`prepare_input`, `render_input`, `build_manifest`, `plan_output_files`) let
-the workspace boundary read verified bytes once via Linux `dir_fd` +
-`O_NOFOLLOW` and pass decoded snapshots or bounded streams into shared domain
-logic. `mcp_server.py` lazily imports `mcp` (`mcp>=2.3.0,<3`, exit `6` when
-absent), stays strictly read-only by default (advertising 7 read-only tools and
-requiring explicit `--allow-publish` to advertise/enable exclusive new-file
-publication via `cp2kkit_publish_input`), supports an optional operator-pinned
-read-only `--cp2k-data-dir` (emitting portable runtime filenames and scrubbing
-host paths), isolates stdio descriptors with strict UTF-8 and frame-size
-guards, and runs each tool call in a single-flight isolated worker subprocess
-(`_agent_worker.py`) that is terminated and reaped on timeout, cancellation, or
-EOF. See the [Agent MCP contract](agent-mcp-contract.md).
+`agent_workspace.py`, `agent.py` (thin facade over `_agent_common.py`,
+`_agent_schemas.py`, `_agent_analysis.py`, and `_agent_input.py`),
+`_agent_worker.py`, and `mcp_server.py` provide the optional local stdio MCP
+surface (`tool-contract 1.2.0`) without adding core dependencies or changing
+existing CLI/TUI/exchange contracts. Core modules (`io.py`, `discovery.py`,
+`parser.py`, `quality.py`, `structure.py`, `structure_formats.py`,
+`vibration_results.py`, `population_results.py`, `thermo_builtin.py`,
+`cube.py`, `inputgen.py`, `xtb.py`, `density_workflow.py`) never import Agent
+or MCP modules; shared text/stream helpers and the ARC-3 generator pipeline
+let the workspace boundary read verified bytes once via Linux `dir_fd` +
+`O_NOFOLLOW` into shared domain logic. `mcp_server.py` lazily imports `mcp`
+(`mcp>=2.3.0,<3`, exit `6` when absent), stays strictly read-only by default
+(**9** read-only tools; `--allow-publish` adds exclusive `cp2kkit_publish_input`),
+supports operator-pinned `--cp2k-data-dir` with host-path scrubbing, enforces
+fixed budgets, and runs each tool call in a single-flight reapable worker
+subprocess (`_agent_worker.py`). See [Agent MCP contract](agent-mcp-contract.md).
 
 ## Producer and consumer responsibilities
 
@@ -154,14 +159,21 @@ cli.py
  |-- plot.py ------- export.py / quality.py / optional matplotlib
  |-- trajectory.py - parser.py / quality.py / structure.py (explicit frame association)
  |-- main_tui.py --- input_tui.py / structure.py / export.py (menu/load/grouped analysis adapters)
- |-- vibration_results.py -- parser.py (helpers) / models.py / io.py (frequency observations)
- |-- thermochemistry.py -- vibration_results.py / constraints.py / parser.py / quality.py / structure.py / models.py / io.py / errors.py
+ |-- vibration_results.py -- parser.py (helpers) / models.py / io.py (frequency + IR intensity observations)
+ |-- ir_spectrum.py -------- vibration_results.py / models.py / io.py / optional matplotlib (Lorentzian/Gaussian IR broadening & PNG)
+ |-- thermochemistry.py ---- vibration_results.py / constraints.py / parser.py / quality.py / structure.py / models.py / io.py / errors.py
  |   Explicit external Shermo 2.6.2 thermochemistry (imode=0 and imode=1); read-only import of existing stdout.
+ |-- thermo_builtin.py ----- thermochemistry.py / vibration_results.py / constraints.py / parser.py / quality.py / structure.py
+ |   Pure-stdlib RRHO and quasi-harmonic (Grimme / Truhlar) thermochemistry (ideal-gas and vibrational-only; default CLI backend).
+ |-- population_results.py - parser.py (helpers) / models.py / io.py (read-only Mulliken/Lowdin/Hirshfeld .out and LibVori .voronoi parser)
  |-- structure_formats.py (strict GJF/CIF/POSCAR; lazy dispatch from structure.py)
  |-- input_tui.py -- input_editor.py / inputgen.py / structure.py (TTY navigation/fields)
  |-- input_editor.py -- menu_registry.py (category/direct routing, aliases, drafts; same generator/writer)
  |-- presentation.py (scrolling text, optional Rich; no batch rendering)
- |-- inputgen.py --- structure.py / spin_settings.py / method_profiles.py / models.py / io.py
+ |-- inputgen.py --- structure.py / spin_settings.py / method_profiles.py / scf_settings.py / restart_settings.py / population.py / models.py / io.py
+ |   |-- scf_settings.py (EPS_DEFAULT, OUTER_SCF toggle, density mixing, and FERMI_DIRAC/GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT smearing)
+ |   |-- restart_settings.py (independent WFN/MOTION restart write switches, backup counts, and SCF_GUESS/WFN_RESTART_FILE_NAME controls)
+ |   |-- population.py (opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi print controls with explicit Hirshfeld-I and RESP caveats)
  |   `-- vibration.py -- functional_registry.py / basis_registry.py / structure.py / errors.py
  |       Molecular and periodic partial-Hessian finite-difference task validation, presets and rendering; no execution.
  |-- xtb.py -- xtb_versions.py (GFN model/backend/count/data policy; tagged-version syntax and sources)
@@ -191,7 +203,11 @@ cli.py
 
 mcp_server.py (optional cp2kkit-mcp entry; lazy mcp SDK, framed stdio, worker lifecycle)
  |-- agent_workspace.py -- io.py / discovery.py / errors.py (Linux dir_fd/O_NOFOLLOW boundary & budgets)
- |-- agent.py ------------ agent_workspace.py / discovery.py / parser.py / quality.py (SDK-free contracts & projection)
+ |-- agent.py ------------ _agent_common.py / _agent_schemas.py / _agent_analysis.py / _agent_input.py (SDK-free facade & dispatch)
+ |   |-- _agent_common.py  (constants, budgets, envelopes, argument/redaction helpers)
+ |   |-- _agent_schemas.py (declarative JSON schemas, settings allowlists, ToolSpec registry)
+ |   |-- _agent_analysis.py -- agent_workspace.py / discovery.py / parser.py / quality.py / structure.py / vibration_results.py / cube.py / population_results.py / thermo_builtin.py
+ |   `-- _agent_input.py ----- agent_workspace.py / inputgen.py / density_workflow.py / structure.py
  `-- _agent_worker.py ---- agent.py / agent_workspace.py (internal one-shot pass_fds worker)
 
 models.py: data model/schema version

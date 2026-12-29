@@ -24,7 +24,9 @@ VIB = re.compile(r'VIB\|\s*(.*)')
 FREQUENCY = re.compile(r'Frequency\b')
 VALUES = re.compile(r'Frequency\s*\(cm\^-1\)\s+(.*)')
 MODE_IDS = re.compile(r'[0-9]{1,5}(?:\s+[0-9]{1,5})*')
+IR_INTENSITY = re.compile(r'IR int \(KM/Mole\)\s+(\S.*)')
 INTENSITY = re.compile(r'(?:IR int \(KM/Mole\)|Raman \(A\^4/amu\)|Depol Ratio \([PU]\))\s+\S.*')
+IR_UNIT = 'km/mol'
 ATOM_HEADER = re.compile(r'ATOM\s+EL(?:\s+X\s+Y\s+Z){3}')
 ATOM = re.compile(r'([0-9]{1,5})\s+([A-Za-z]{1,2})\s+(\S.*)')
 NEW_ANALYSIS = re.compile(r'VIB\|\s+(?:Vibrational Analysis Info|REPLICA Nr\..*|Hessian .*|'
@@ -82,6 +84,16 @@ class VibrationReport:
     def __post_init__(self) -> None:
         # Kept outside dataclass fields so VibrationReport.to_dict() / schema 0.1.0 stay unchanged.
         self._mode_displacements: list[list[tuple[int, tuple[float, float, float]]]] = []
+        self._mode_ir_intensities: list[Quantity | None] = []
+
+    @property
+    def ir_intensities(self) -> list[Quantity | None]:
+        """Observed IR intensities [km/mol] aligned with modes; None entries mean unprinted."""
+        return list(self._mode_ir_intensities)
+
+    @property
+    def has_ir_intensities(self) -> bool:
+        return bool(self._mode_ir_intensities) and any(q is not None for q in self._mode_ir_intensities)
 
     @property
     def counts(self) -> dict[str, int]:
@@ -101,12 +113,16 @@ class VibrationReport:
                 self.software_version is not None and self.run_type == 'VIBRATIONAL_ANALYSIS')
 
     def to_dict(self) -> dict:
-        return {**asdict(self), 'displacement_atoms': [list(atom) for atom in self.displacement_atoms],
+        data = {**asdict(self), 'displacement_atoms': [list(atom) for atom in self.displacement_atoms],
                 'schema_version': SCHEMA_VERSION, 'operation': 'vibration_observation',
                 'parser': {'name': 'cp2kkit', 'version': __version__}, 'software': 'CP2K',
                 'frequency_unit': UNIT, 'counts': self.counts, 'status': self.status,
                 'strict_passed': self.strict_passed, 'electronic_converged': None,
                 'exit_status': None, 'stationary_point': None}
+        if self.has_ir_intensities:
+            data['ir_intensity_unit'] = IR_UNIT
+            data['ir_intensities'] = [asdict(q) if q is not None else None for q in self._mode_ir_intensities]
+        return data
 
 
 class AmbiguousVibration(AmbiguousProject):
@@ -197,6 +213,7 @@ def _read_table(report: VibrationReport, lines: list[str], start: int, stop: int
     ids, id_source = None, None
     stage, atoms = 'ids', []
     group_vecs: list[list[tuple[int, tuple[float, float, float]]]] = []
+    group_mode_indices: list[int | None] = []
     supported_rows = unsupported_rows = 0
     boundary = None
     for i in range(start + 1, stop):
@@ -254,11 +271,13 @@ def _read_table(report: VibrationReport, lines: list[str], start: int, stop: int
                 previous_width = width
                 next_id += width
                 group_vecs = [[] for _ in range(width)]
+                group_mode_indices = []
                 for column, token in enumerate(tokens):
                     try:
                         value = _numeric(token, src)
                     except ParseError:
                         _issue(report, src, f'Invalid or out-of-range frequency token: {token!r}')
+                        group_mode_indices.append(None)
                         continue
                     t = report.zero_threshold_cm_1
                     category = 'negative' if value < -t else 'positive' if value > t else 'near_zero'
@@ -266,11 +285,29 @@ def _read_table(report: VibrationReport, lines: list[str], start: int, stop: int
                     report.modes.append(FrequencyMode(len(report.modes) + 1, mode_id,
                                                       id_source if mode_id is not None else None,
                                                       token, Quantity(value, UNIT, src), category))
+                    group_mode_indices.append(len(report._mode_ir_intensities))
+                    report._mode_ir_intensities.append(None)
             ids, id_source = None, None
             stage = 'mass'
             continue
         if record and stage == 'mass' and INTENSITY.fullmatch(payload):
-            continue  # optional ancillary data are not interpreted
+            if ir_match := IR_INTENSITY.fullmatch(payload):
+                src = evidence(i)
+                ir_tokens = ir_match[1].split()
+                if previous_width is None or len(ir_tokens) != previous_width:
+                    _issue(report, src, 'Mismatched IR intensity column count')
+                else:
+                    for col, tok in enumerate(ir_tokens):
+                        try:
+                            ir_val = _numeric(tok, src)
+                        except ParseError:
+                            _issue(report, src, f'Invalid or out-of-range IR intensity token: {tok!r}')
+                            continue
+                        if col < len(group_mode_indices):
+                            mode_idx = group_mode_indices[col]
+                            if mode_idx is not None:
+                                report._mode_ir_intensities[mode_idx] = Quantity(ir_val, IR_UNIT, src)
+            continue  # Raman/depolarization remain optional ancillary rows
         if record and stage == 'mass' and payload.startswith('Red.Masses (a.u.) '):
             stage = 'force'
         elif record and stage == 'force' and payload.startswith('Frc consts (a.u.) '):

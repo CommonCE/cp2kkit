@@ -114,13 +114,17 @@ def prepare_xtb(structure, settings, *, _portable_data_names: bool = False) -> X
     from .ri_hfx import validate_ri_hfx
     validate_ri_hfx(s)
     from .cube_output import EXTRA_CUBE_FIELDS
+    from .scf_settings import MIXING_FIELDS, SMEARING_EXTRA_FIELDS
+    from .restart_settings import WFN_RESTART_ONLY_FIELDS, validate_motion_restart
+    from .population import POPULATION_FIELDS
     defaults = InputSettings()
     conflicts = ('functional', 'dispersion', 'basis_overrides', 'basis_files', 'potential_files',
                  'custom_basis_file', 'custom_basis_name', 'custom_potential_file', 'custom_potential_name',
                  'gapw_profile', 'allow_pbe_potential', 'libxc_available', 'dft_plus_u', 'magnetism',
-                 'poisson_solver',
+                 'poisson_solver', 'eps_default', 'outer_scf',
+                 *MIXING_FIELDS, *SMEARING_EXTRA_FIELDS, *WFN_RESTART_ONLY_FIELDS,
                  'electron_density', 'spin_density', 'cube_stride', 'cutoff', 'rel_cutoff',
-                 *EXTRA_CUBE_FIELDS,
+                 *EXTRA_CUBE_FIELDS, *POPULATION_FIELDS,
                  'hf_eps_schwarz', 'hf_memory', 'hf_cutoff_radius', 'pbeh_fraction',
                  'admm', 'admm_variant', 'admm_purification', 'aux_basis', 'aux_basis_files',
                  'ri_hfx', 'ri_basis_size', 'ri_eps_filter', 'ri_memory_cut', 'ri_metric', 'ri_cutoff_radius')
@@ -205,6 +209,7 @@ def prepare_xtb(structure, settings, *, _portable_data_names: bool = False) -> X
         raise KitError('Project must be a safe name; no paths or directives')
     if s.optimizer not in {'BFGS', 'LBFGS', 'CG'} or s.trajectory_format not in TRAJECTORY_FORMATS:
         raise KitError('Unsupported optimizer or trajectory format')
+    validate_motion_restart(s, optimizing=s.run_type == 'GEO_OPT')
     if s.run_type == 'GEO_OPT' and s.trajectory_format == 'EXTXYZ' and not compatibility['extxyz']:
         raise KitError('EXTXYZ trajectory output requires CP2K 2026.1 or newer for xTB')
     fixed_reference = constraint_reference(s.cp2k_version)
@@ -380,7 +385,12 @@ def build_xtb_manifest(plan: XTBInputPlan, text: str | None = None) -> dict:
                                     'section': 'FORCE_EVAL/DFT/SCF/PRINT/RESTART', 'runtime_validated': False},
             'motion_output': {'enabled': s.run_type == 'GEO_OPT',
                               'trajectory_format': s.trajectory_format if s.run_type == 'GEO_OPT' else None,
-                              'restart_backup_copies': 0 if s.run_type == 'GEO_OPT' else None,
+                              'restart_enabled': s.motion_restart_write if s.run_type == 'GEO_OPT' else None,
+                              'restart_backup_copies': (
+                                  s.motion_restart_backup_copies
+                                  if s.run_type == 'GEO_OPT' and s.motion_restart_write
+                                  else None
+                              ),
                               'trust_radius_angstrom': s.trust_radius if s.run_type == 'GEO_OPT' and s.optimizer in {'BFGS', 'LBFGS'} else None},
             'units': {'coordinates': 'angstrom', 'cell': 'angstrom', 'trust_radius': 'angstrom', 'xtb_accuracy': 'dimensionless'},
             'warnings': list(plan.warnings), 'input_text': text,

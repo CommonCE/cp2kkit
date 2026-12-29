@@ -1,25 +1,49 @@
-# Molecular and surface-mode thermochemistry with external Shermo 2.6.2
+# Molecular and surface-mode thermochemistry (built-in RRHO/QH and external Shermo 2.6.2)
 
-cp2kkit 0.4.5–0.4.7 can explicitly invoke a separately installed **Shermo 2.6.2**.
-It does not bundle or compile Shermo, implement its equations, launch it during
-ordinary `vibration` inspection, run CP2K, or submit a job. A later internal
-implementation is a separate backend and is not available in this release.
-Version **0.4.7** adds explicit `--thermo-model vibrational-only` (`imode=1`) for
-periodic surface partial-Hessian modes alongside the unchanged `ideal-gas`
-(`imode=0`) default.
+Since cp2kkit **0.6.1**, `cp2kkit thermochemistry` defaults to the pure-Python
+standard-library **built-in RRHO and quasi-harmonic (`grimme` / `truhlar`)
+backend** (`--backend builtin`, `cp2kkit.thermo_builtin`) when `--shermo` is
+omitted, requiring no external executable. Supplying `--shermo /path/to/Shermo`
+(or `--backend shermo --shermo ...`) retains the explicit external **Shermo
+2.6.2** adapter unchanged, and `cp2kkit shermo-read` stays fully compatible.
+Neither backend launches CP2K or runs automatically during ordinary `vibration`
+inspection. Both backends enforce the same strict CP2K vibration, single-point
+smearing/entropy, periodicity, and active-atom consistency gates for
+`ideal-gas` and `vibrational-only` models.
+
+Built-in quasi-harmonic conventions match Shermo 2.6.2 directly:
+- **`grimme`** (matching Shermo `-ilowfreq 2`): computes Grimme (2012) free-rotor
+  interpolation weight `w(nu)` and free-rotor entropy `S_R(nu)` at the unscaled
+  wavenumber `nu`, applies `scale_s` only to the harmonic oscillator entropy
+  `S_H(nu * scale_s)`, and keeps `ZPE`, `U(T)-U(0)`, and `CV` harmonic.
+- **`truhlar`** (matching Shermo `-ilowfreq 1`): raises modes with unscaled
+  `nu < omega0` to `omega0` (without multiplying the floor by scale factors) for
+  `U(T)-U(0)`, `S_vib`, and `CV`, while keeping `ZPE` unraised harmonic.
+- Unlike external Shermo's Fortran `F12.3` output-field limit, the pure-Python
+  built-in backend accepts arbitrary finite positive pressures (including UHV
+  low-pressure states such as `1e-6 atm`). In `ideal-gas` mode, pass
+  `--symmetry-number` explicitly for symmetric molecules (default `sigma=1` with
+  an explicit warning).
 
 ## Usage
 
 ```bash
-# Isolated molecular ideal-gas model (default, imode=0)
+# Built-in pure-Python backend (default in 0.6.1; supports harmonic, grimme, truhlar)
+cp2kkit thermochemistry vibration.out \
+  --energy-output larger-basis-single-point.out \
+  --geometry optimized.xyz --frame 0 --element-masses O=15.994915 H=1.007825 \
+  --multiplicity 1 --symmetry-number 2 --confirm-reference \
+  --temperature-k 298.15 --pressure-atm 1 --low-frequency grimme -o thermo.json
+
+# External Shermo 2.6.2 (ideal-gas, imode=0; supplying --shermo selects shermo backend)
 cp2kkit thermochemistry vibration.out --shermo /path/to/Shermo \
   --energy-output larger-basis-single-point.out \
   --geometry optimized.xyz --frame 0 --masses-amu 15.994915 1.007825 1.007825 \
   --multiplicity 1 --confirm-reference --temperature-k 298.15 --pressure-atm 1 \
   --low-frequency grimme --frequency-scale 1 -o thermo.json
 
-# Surface partial-Hessian vibrational-only model (imode=1; independent SP required)
-cp2kkit thermochemistry slab-freq.out --shermo /path/to/Shermo \
+# Surface partial-Hessian vibrational-only model (builtin default; add --shermo for imode=1)
+cp2kkit thermochemistry slab-freq.out \
   --thermo-model vibrational-only --active-atoms 181-183 \
   --energy-output slab-sp.out --geometry slab-optimized.extxyz --frame 0 \
   --element-masses Ga=69.7230 O=15.9994 H=1.0079 \
@@ -29,34 +53,36 @@ cp2kkit thermochemistry slab-freq.out --shermo /path/to/Shermo \
 cp2kkit shermo-read existing-shermo-stdout.txt -o imported.json
 ```
 
-The example masses are explicit isotope/atomic masses; use the masses
-corresponding to the actual calculation, not these numbers blindly. Supply either
-`--masses-amu` (one mass per atom in XYZ order) or `--element-masses EL=MASS ...`
-(mutually exclusive; every element present in the XYZ frame must be listed, with
-no built-in mass table). Provide the actual reference XYZ frame (0-based) and spin
-multiplicity; `--confirm-reference` asserts their association rather than proving
-it. The normal composite workflow is optimization, followed by vibration and
-an independent single-point calculation on the **same** optimized geometry.
-`--energy-output` selects the single-point electronic energy (e.g. with a larger
-basis), while the vibrational modes and thermal corrections still come from
-frequency analysis and Shermo. The supplied charge, spin state and reference
-geometry must be consistent across the two calculations; a basis change is
-intentional and is not treated as an error. The CLI does not run either CP2K job.
-Multiple vibration candidates require `--segment`/`--block` (both 1-based);
-a separate energy file with multiple candidates needs `--energy-segment` (1-based).
-TUI main **7** opens the observation directly; choose **s**, select `ideal-gas`
-(default) or `vibrational-only`, supply the required single-point output (and
-active atoms for `vibrational-only`), and confirm explicitly to run Shermo. The
-application's currently loaded structure is not reused implicitly. The TUI refuses
-a CP2K source changed since inspection.
+### CLI, TUI, and Python entry points
 
-Python exposes `cp2kkit.thermochemistry.run_shermo(output_path, geometry_path, *,
-executable, frame, masses_amu=None, multiplicity, temperature=298.15, pressure=1.0,
-scale=1.0, low_frequency=None, confirm_reference=False, segment=None, block=None,
-timeout=30, expected_source_sha256=None, energy_output=None, energy_segment=None,
-thermo_model='ideal-gas', active_atoms=None, element_masses=None)` and
-`read_shermo(path)`. Both return a report dictionary; neither writes public result
-files. `expected_source_sha256` optionally pins the selected CP2K bytes.
+- **Backend selection:** `--backend builtin` is the default when `--shermo` is
+  omitted; passing `--shermo PATH` selects `--backend shermo` (combining
+  `--shermo` with `--backend builtin` fails). Built-in-only options
+  (`--low-frequency truhlar`, `--low-frequency-cutoff`, `--grimme-b-av`,
+  `--symmetry-number`, `--scale-zpe`, `--scale-heat`, `--scale-s`, `--scale-cv`)
+  are rejected under `--backend shermo` rather than silently ignored.
+- **Explicit references:** Supply either `--masses-amu` (one mass per atom in
+  XYZ order) or `--element-masses EL=MASS ...` (mutually exclusive; must cover
+  every element in the XYZ frame; no built-in mass table), the 0-based XYZ
+  `--frame`, spin `--multiplicity`, and `--confirm-reference`. Use
+  `--energy-output` for composite thermochemistry (e.g., larger-basis single
+  point on the **same** optimized geometry) and 1-based `--segment` / `--block`
+  / `--energy-segment` when outputs are ambiguous.
+- **TUI:** Main **7** opens the vibration observation directly; choose **t**
+  for built-in thermochemistry or **s** for external Shermo 2.6.2 (select
+  `ideal-gas` or `vibrational-only`, supply explicit geometry/masses, and
+  confirm). The currently loaded structure is never reused implicitly, and a
+  CP2K output modified since inspection is refused.
+- **Python API:**
+  - Built-in (`cp2kkit.thermo_builtin`):
+    - `run_builtin_thermochemistry(output_path, geometry_path, *, frame, masses_amu=None, element_masses=None, multiplicity, temperature=298.15, pressure=1.0, scale=1.0, scale_zpe=None, scale_heat=None, scale_s=None, scale_cv=None, low_frequency=None, low_frequency_cutoff_cm_1=100.0, grimme_b_av_kg_m2=1e-44, symmetry_number=None, confirm_reference=False, segment=None, block=None, expected_source_sha256=None, energy_output=None, energy_segment=None, thermo_model='ideal-gas', active_atoms=None)`
+    - `compute_rrho_from_modes(frequencies_cm_1, *, electronic_energy_hartree, multiplicity, thermo_model='ideal-gas', positions_angstrom=None, masses_amu=None, temperature_k=298.15, pressure_atm=1.0, symmetry_number=None, low_frequency=None, low_frequency_cutoff_cm_1=100.0, grimme_b_av_kg_m2=1e-44, scale_zpe=1.0, scale_heat=1.0, scale_s=1.0, scale_cv=1.0)`
+  - External Shermo (`cp2kkit.thermochemistry`):
+    - `run_shermo(output_path, geometry_path, *, executable, frame, masses_amu=None, multiplicity, temperature=298.15, pressure=1.0, scale=1.0, low_frequency=None, confirm_reference=False, segment=None, block=None, timeout=30, expected_source_sha256=None, energy_output=None, energy_segment=None, thermo_model='ideal-gas', active_atoms=None, element_masses=None)`
+    - `read_shermo(path)`
+
+  All functions return a report dictionary without writing files;
+  `expected_source_sha256` optionally pins the selected CP2K bytes.
 
 ## Supported scope and provenance
 
@@ -148,41 +174,40 @@ files. `expected_source_sha256` optionally pins the selected CP2K bytes.
 
 ## Result and errors
 
-JSON `operation: "shermo_thermochemistry"` is independent of CP2K's observation
-and generator manifest. `electronic_energy`, `zero_point_energy`,
-`thermal_corrections` and `corrected_totals` (`U`, `H`, `G`) are distinct printed
-Hartree quantities carrying line evidence, checked at Shermo's display precision.
-Additive fields `thermo_model` (`"ideal-gas"` or `"vibrational-only"`), `imode`
-(`0` or `1`) and `warnings` (list of strings) distinguish the thermal model.
-`standard_state` is `"ideal_gas_at_reported_pressure"` for `imode=0` and
-`"vibrational_only_no_translation_rotation"` for `imode=1`. In `imode=1`,
-inapplicable `point_group`, `rotational_symmetry_number` and `linear` are `null`.
-Temperature, pressure, four printed scales, low-frequency treatment/cutoff (null
-for harmonic), mode count, tool version and citation are included. `source` has
-the stdout hash and bytes, and either the actual import path or a captured-stdout
-label. A managed result additionally has `cp2k_reference` (source, selected block,
-`periodicity`, `thermo_model`, `hessian_atom_scope` (`"full_molecule"` or
-`"partial_active_atoms"`), `active_atoms`, geometry frame, explicit masses and
-multiplicity, normalized vibrational `reference_state` evidence, exchange energy
-and scratch exchange hash) and `external_run` (executable path, argv, timeout,
-exit status and optional bounded stderr excerpt). Import omits those two
-managed-only fields.
-`cp2k_reference.selected_electronic_energy` identifies the source actually used:
-`cp2k_single_point` includes the independent file hash, 1-based segment, energy,
-SCF evidence, and selected-segment `atom_count`, `periodicity`,
-`electronic_entropic_energy`, `smearing_free_energy_correction`,
-`extrapolated_t0_energy` and `extrapolated_sigma0_energy` provenance (with
-`status: "missing", value: null` when unprinted); `cp2k_vibration_footer`
-includes its printed quantity.
-`printed_electronic_energy` preserves the vibration footer quantity when present,
-even when not selected; it is null when no usable footer energy was observed.
+Both backends emit schema `0.1.0` JSON independent of CP2K parse and generator
+manifests, with distinct Hartree `electronic_energy`, `zero_point_energy`,
+`thermal_corrections` (`U`/`H`/`G`), and `corrected_totals` (`U`/`H`/`G`):
 
-CLI defaults to stdout; `-o` creates a new file, never overwrites. Warnings are
-written to stderr. Usage, invalid reference choices, timeout or nonzero tool exit
-return 2; CP2K ambiguity returns 3; unsupported or incomplete output returns 4;
-collision returns 5. Failure publishes no result JSON. Neither a report nor a zero
-exit certifies scientific validity. Automated tests use source-format synthetic
-records and a mocked Shermo process. The [development handoff](development-handoff.md)
-separately records bounded native adapter comparisons and their limitations.
-See the [third-party notice](../THIRD_PARTY_NOTICES.md#shermo) for the reviewed
-source and terms.
+- **Built-in (`operation: "builtin_thermochemistry"`, `backend: "builtin"`):**
+  includes `thermo_model`, `standard_state`, `temperature` (`K`), `pressure`
+  (`atm`), `rotational_symmetry_number` + `rotational_symmetry_origin` (`null`
+  in `vibrational-only`), `linear`, `inertia`, `mode_count`,
+  `damped_low_frequency_mode_count`, `low_frequency_treatment`,
+  `low_frequency_cutoff` (`cm^-1` or `null`), `grimme_b_av_kg_m2` (`float` or
+  `null`), `low_frequency_formula`, `frequency_scales` (`sclZPE`/`sclheat`/
+  `sclS`/`sclCV`), `entropy`, `heat_capacity_cv`, `heat_capacity_cp`,
+  per-channel `components` (`translation`/`rotation`/`vibration`/`electronic`),
+  `warnings`, and `cp2k_reference` (when called via `run_builtin_thermochemistry`).
+- **External Shermo (`operation: "shermo_thermochemistry"`):** preserves line
+  evidence at Shermo's display precision, `thermo_model`, `imode` (`0`/`1`),
+  `standard_state`, `point_group`, `rotational_symmetry_number`, `linear`
+  (`null` for `imode=1`), `source` (stdout hash/bytes), `warnings`, and (for
+  managed runs only) `cp2k_reference` + `external_run` (executable, argv,
+  timeout, exit status, bounded stderr excerpt). `shermo-read` omits
+  `cp2k_reference` and `external_run`.
+- **Shared `cp2k_reference` provenance:** records vibration source/block,
+  `periodicity`, `thermo_model`, `hessian_atom_scope` (`"full_molecule"` or
+  `"partial_active_atoms"`), `active_atoms`, reference XYZ frame, explicit
+  masses and multiplicity, normalized `reference_state`,
+  `printed_electronic_energy` (vibration footer when present, else `null`), and
+  `selected_electronic_energy` (`cp2k_single_point` with selected-segment
+  `atom_count`, `periodicity`, `electronic_entropic_energy`,
+  `smearing_free_energy_correction`, `extrapolated_t0_energy`, and
+  `extrapolated_sigma0_energy` provenance, or `cp2k_vibration_footer`).
+
+CLI defaults to stdout; `-o` creates an exclusive new file and warnings go to
+stderr. Exit codes: **2** usage/invalid reference/timeout/nonzero tool exit,
+**3** CP2K ambiguity, **4** unsupported or incomplete output, **5** target
+collision. Failure publishes no file. Automated tests use synthetic records and
+mocked Shermo processes; see [third-party notices](../THIRD_PARTY_NOTICES.md#shermo)
+for the reviewed Shermo source and terms.

@@ -1,0 +1,110 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         4
+ DBCSR| OMP: Max number of threads                                             4
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                          example-host
+ **    ****   ******    PROGRAM STARTED BY                          example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                                    /example/cp2k/data
+ CP2K| Input file name                                             water_pop.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                        h2o
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| CPU model name                                              Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          3
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        max_scf:                                              25
+                        eps_scf:                                        1.00E-06
+                        Outer loop SCF in use 
+                        eps_scf                                         1.00E-06
+                        max_scf                                               20
+
+ Number of electrons:                                                          8
+ Number of occupied orbitals:                                                  4
+ Number of molecular orbitals:                                                 4
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 OT DIIS     0.15E+00    2.0     0.28376315       -16.7710486823 -1.68E+01
+    11 OT DIIS     0.15E+00    1.6     0.00000057       -17.2196530798 -1.04E-10
+
+  *** SCF run converged in    11 steps ***
+
+  Total energy:                                               -17.21965307983739
+
+  outer SCF iter =    1 RMS gradient =   0.57E-06 energy =        -17.2196530798
+  outer SCF loop converged in   1 iterations or   11 steps
+
+
+ !-----------------------------------------------------------------------------!
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population                           Net charge
+       1     O        1          6.232991                             -0.232991
+       2     H        2          0.883504                              0.116496
+       3     H        2          0.883505                              0.116495
+ # Total charge                              8.000000                  0.000000
+
+ !-----------------------------------------------------------------------------!
+
+ !-----------------------------------------------------------------------------!
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population                    Net charge
+      1       O      1       6.000          6.305                        -0.305
+      2       H      2       1.000          0.848                         0.152
+      3       H      2       1.000          0.848                         0.152
+
+  Total Charge                                                           -0.000
+ !-----------------------------------------------------------------------------!
+ 
+ VORONOI| Collecting electron density from MPI ranks and sending to library...
+ VORONOI| Voronoi integration finished.
+
+
+ LOWDIN POPULATION ANALYSIS
+
+ #  Atom  Element  Kind  Atomic population                           Net charge
+       1     O        1          6.155838                             -0.155838
+       2     H        2          0.922081                              0.077919
+       3     H        2          0.922081                              0.077919
+ # Total charge                              8.000000                  0.000000
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.219653079837393
+
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                              example-host
+ **    ****   ******    PROGRAM RAN BY                              example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

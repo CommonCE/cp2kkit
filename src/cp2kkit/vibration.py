@@ -142,8 +142,9 @@ def resolve(settings, *, periodic, all_electron, elements, cell, positions, fixe
           else settings.vibration_displacement_bohr)
     sources = SOURCES if settings.dispersion == 'none' else {**SOURCES, **DISPERSION_SOURCES}
     if periodic == 'NONE':
+        from .scf_settings import smearing_requested
         if (settings.scf != 'ot' or settings.ot_algorithm not in (None, 'STRICT')
-                or settings.smearing is not None or settings.added_mos != 0):
+                or smearing_requested(settings) or settings.added_mos != 0):
             raise KitError('Molecular VIBRATIONAL_ANALYSIS requires Gamma OT/STRICT without smearing; no solver is changed')
         if len(positions) < 2:
             raise KitError('Molecular VIBRATIONAL_ANALYSIS requires at least two atoms; '

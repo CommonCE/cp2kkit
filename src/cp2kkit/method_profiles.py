@@ -99,8 +99,9 @@ def resolve_method(settings, elements, valences, kind_specs=None):
         raise KitError(f'No checked {settings.dispersion} combination for {settings.functional}; '
                        'required nonlocal correlation is intrinsic, not an extra pair correction')
     if profile.hybrid:
+        from .scf_settings import smearing_requested
         if (all_electron or settings.kpoints != (1, 1, 1) or settings.run_type == 'CELL_OPT'
-                or settings.dft_plus_u or settings.smearing is not None):
+                or settings.dft_plus_u or smearing_requested(settings)):
             raise KitError(f'{settings.functional} direct HFX currently supports GPW Gamma '
                            'ENERGY/ENERGY_FORCE/GEO_OPT without DFT+U or smearing; '
                            'GAPW, non-Gamma, CELL_OPT and +U require separate validation')

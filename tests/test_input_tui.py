@@ -93,6 +93,10 @@ class MenuTests(unittest.TestCase):
                          (set(InputSettings.__dataclass_fields__) | {'path', 'frame', 'output'}) - {
                              'custom_basis_name', 'custom_potential_name', 'hf_memory', 'hf_cutoff_radius', 'pbeh_fraction',
                              'admm_variant', 'admm_purification', 'aux_basis_files', 'ri_basis_size', 'ri_eps_filter', 'ri_memory_cut', 'ri_metric', 'ri_cutoff_radius',
+                             'mixing_beta', 'mixing_nbuffer', 'mixing_qk', 'mixing_qkappa', 'mixing_qm',
+                             'smearing_method', 'smearing_sigma', 'wfn_restart_file',
+                             'lowdin', 'hirshfeld', 'hirshfeld_self_consistent', 'hirshfeld_shape_function',
+                             'hirshfeld_reference_charge', 'voronoi', 'voronoi_radii', 'libvori_available',
                              'fragment_a_indices',
                              'fragment_a_charge', 'fragment_a_multiplicity', 'fragment_b_charge', 'fragment_b_multiplicity'})
         self.assertIn('generator default', log)
