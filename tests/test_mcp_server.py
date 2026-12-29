@@ -146,6 +146,8 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                             "cp2kkit_inspect_structure",
                             "cp2kkit_parse_vibration",
                             "cp2kkit_check_cube",
+                            "cp2kkit_parse_populations",
+                            "cp2kkit_compute_thermochemistry",
                             "cp2kkit_preview_input",
                         ],
                     )
@@ -249,7 +251,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
             send_msg({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             r2 = recv_msg()
             self.assertEqual(r2["id"], 2)
-            self.assertEqual(len(r2["result"]["tools"]), 7)
+            self.assertEqual(len(r2["result"]["tools"]), 9)
 
             send_msg({
                 "jsonrpc": "2.0",
@@ -431,7 +433,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                 # 6. Server factory builds cleanly (read-only vs allow_publish)
                 server, _ = create_mcp_server(root)
                 self.assertEqual(server.name, "cp2kkit")
-                self.assertEqual(len(TOOL_SPEC_BY_NAME), 8)
+                self.assertEqual(len(TOOL_SPEC_BY_NAME), 10)
 
         anyio.run(scenario)
 
@@ -449,6 +451,9 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
         water_sha = hashlib.sha256((ws / "water.xyz").read_bytes()).hexdigest()
         (ws / "vib.out").write_text(_sample_vibration_output(), encoding="utf-8")
         (ws / "density.cube").write_text(_sample_cp2k_cube(), encoding="utf-8")
+        real_dir = FIXTURES / "cp2k-2026.2-real"
+        for name in ("water_pop_rks.out", "water_vib_ir.out", "water_sp_passed.out"):
+            shutil.copyfile(real_dir / name, ws / name)
         out_dir = ws / "runs"
         out_dir.mkdir()
 
@@ -485,6 +490,29 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                     self.assertFalse(cube_res.is_error)
                     jsonschema.validate(cube_res.structured_content, schemas["cp2kkit_check_cube"])
                     self.assertEqual(cube_res.structured_content["data"]["shape"], [2, 2, 2])
+
+                    pop_res = await session.call_tool("cp2kkit_parse_populations", {"path": "water_pop_rks.out"})
+                    self.assertFalse(pop_res.is_error)
+                    jsonschema.validate(pop_res.structured_content, schemas["cp2kkit_parse_populations"])
+                    self.assertTrue(pop_res.structured_content["data"]["all_complete"])
+
+                    thermo_res = await session.call_tool(
+                        "cp2kkit_compute_thermochemistry",
+                        {
+                            "vibration_path": "water_vib_ir.out",
+                            "geometry_path": "water.xyz",
+                            "energy_path": "water_sp_passed.out",
+                            "frame": 0,
+                            "multiplicity": 1,
+                            "confirm_reference": True,
+                            "element_masses": {"O": 15.994915, "H": 1.007825},
+                            "symmetry_number": 2,
+                            "low_frequency": "grimme",
+                        },
+                    )
+                    self.assertFalse(thermo_res.is_error)
+                    jsonschema.validate(thermo_res.structured_content, schemas["cp2kkit_compute_thermochemistry"])
+                    self.assertEqual(thermo_res.structured_content["data"]["backend"], "builtin")
 
                     preview_res = await session.call_tool(
                         "cp2kkit_preview_input",
@@ -531,7 +559,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                     await session.initialize()
                     listed = await session.list_tools()
                     schemas = {t.name: t.output_schema for t in listed.tools}
-                    self.assertEqual(len(listed.tools), 8)
+                    self.assertEqual(len(listed.tools), 10)
                     pub_tool = next(t for t in listed.tools if t.name == "cp2kkit_publish_input")
                     self.assertFalse(pub_tool.annotations.read_only_hint)
                     self.assertFalse(pub_tool.annotations.destructive_hint)

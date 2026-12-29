@@ -46,7 +46,7 @@ Structure and generated-input contracts are not changed by this batch.
 
 `operation: "population_observation"` uses schema `0.1.0` and records `parser`,
 `software`, `software_version`, `run_type`, `source` (`path`/`sha256`/
-`size_bytes`), `source_format` (`"cp2k_output"` or `"libvori_voronoi"`),
+`size_bytes`), `source_format` (`"cp2k_output"` or `"cp2k_voronoi"`),
 `table_count`, `methods_found`, `all_complete`, `warnings`, and `tables[]`.
 Each table carries `method` (`mulliken`/`lowdin`/`hirshfeld`/`voronoi`),
 1-based `segment` and `occurrence`, `spin_polarized`, `heading`/`footer` line
