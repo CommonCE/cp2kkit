@@ -154,6 +154,21 @@ def parse_agent_settings(raw_settings: Any, *, data_dir_path: str | None) -> Inp
                     raise AgentToolError("invalid_argument", "Each basis_overrides entry must be [element, basis_id]", {"field": field})
                 entries.append((item[0], item[1]))
             parsed[key] = tuple(entries)
+        elif key == "center_point":
+            if value is None:
+                parsed[key] = None
+            else:
+                if not isinstance(value, list) or len(value) != 3:
+                    raise AgentToolError("invalid_argument", "center_point must be null or three numbers", {"field": field})
+                parsed[key] = tuple(require_finite_number(item, field=field) for item in value)
+        elif key == "band_kpoint_sets":
+            if value is None or not isinstance(value, (str, list)):
+                raise AgentToolError("invalid_argument", "band_kpoint_sets must be a string or array", {"field": field})
+            from .electronic_structure import parse_band_kpoint_sets
+            try:
+                parsed[key] = parse_band_kpoint_sets(value)
+            except (KitError, ValueError) as exc:
+                raise AgentToolError("invalid_argument", str(exc), {"field": field}) from exc
         else:
             raise AgentToolError("invalid_argument", "Unsupported input setting", {"field": field})
 

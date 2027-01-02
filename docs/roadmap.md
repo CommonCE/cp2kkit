@@ -1,6 +1,6 @@
 # Development status and next steps
 
-Current software: **0.6.1**; schema: **0.1.0**.
+Current software: **0.6.2**; schema: **0.1.0**.
 
 The [README](../README.md) is the workflow guide; the [contracts](contracts.md)
 are the reference for public interfaces. This roadmap distinguishes shipped
@@ -9,6 +9,49 @@ closed records, including [0.2.x–0.4.x milestones](history/roadmap-0.2-0.4.md)
 [the original MVP planning baseline](history/roadmap-0.2-0.4.md#original-mvp-planning-baseline).
 Historical checks are not current totals or general CP2K certification.
 
+## Data exchange and optional visualization
+
+cp2kkit is a Python toolkit for CP2K preparation, analysis and automation.
+A user must be able to complete those workflows and export the results without
+a viewer, display or Rust toolchain. External applications develop and release
+independently. The current [bridge](architecture.md) supports
+`cp2kkit-viewer`; it is not a universal launcher for other viewers.
+
+### Priorities for cp2kkit
+
+1. **Export usable data first.** Prefer XYZ/extXYZ for supported structures
+   and trajectories and CUBE for scalar fields. Document what each format
+   loses. Preserve units, source identity, frame or atom mapping and known
+   quantity/sign conventions in reports or sidecars where necessary. Test
+   exports without a viewer, including unknown periodicity and actual zeros.
+   For field exchange, prioritize explicit charge-difference subtraction order,
+   dimensionless ELF where available, and separate density and potential roles
+   for ESP. Distinguish a stored potential from any sign conversion already
+   applied. These are data requirements, not promises of new analysis methods.
+2. **Keep shortcuts convenient and optional.** Preserve `view`, explicit
+   previews, TUI actions and supported PNG exports. Keep the existing
+   `[viewer]` extra, discovery precedence and foreground lifetime of temporary
+   drafts. Preserve `cp2kkit-viewer-scene-v1` for vibrations. Do not require
+   a new project format for ordinary file exchange.
+3. **Limit the bridge to stable public interfaces.** Honor existing rendering
+   options and the [MO/ESP contract](cube-mo-esp-contract.md), including
+   source protection, potential sign handling and exclusive output. Leave new
+   camera, material and lighting controls to the application. Consider another
+   launcher only for a demonstrated workflow; never assume interchangeable
+   CLI flags or silently discard required settings. Browser embedding, scene
+   persistence and rendering engines belong to external applications. Do not
+   add a web runtime, require a viewer project file or tie Python releases to
+   a browser component.
+
+### Verification
+
+Use [bridge tests](../tests/test_viewer_integration.py) with a stand-in binary
+for discovery, unsupported options, missing dependency (6), cleanup and output
+collisions. Keep batch analysis non-interactive and MCP viewer-free. Test real
+binary combinations separately before claiming interoperability; neither a
+paired release nor a checkout of another project is a core test prerequisite.
+Record any future public interface changes in the [contract index](contracts.md).
+
 ## Current status
 
 | Area | Implemented | Remaining limits and validation |
@@ -16,17 +59,28 @@ Historical checks are not current totals or general CP2K certification.
 | Discovery, output and quality | Deterministic selection; segmented observations; conservative electronic and geometry quality; JSON/CSV with units and evidence | Broader CP2K version/run-type and failure-format matrix; no inference of process success |
 | Plots and trajectory matching | Energy, SCF iteration counts and optimization criteria; explicit output-step/XYZ frame association | No automatic final-frame selection; more native optimization/restart examples needed |
 | Structures | Strict XYZ/extXYZ, restart, Cartesian GJF/COM, CIF and VASP5 POSCAR/CONTCAR reading; extXYZ/XYZ export and JSON sidecars | Not arbitrary syntax or model reconstruction; unknown PBC is not `NONE` |
-| Input generation | Bounded GPW/GAPW and GFN-xTB tasks; non-hybrid and hybrid DFT; basis registry, DFT+U, magnetism, fixed atoms, CDD, vibrations, CUBE requests, SCF mixing/smearing/outer-SCF/restart controls (`scf_settings.py`, `restart_settings.py`), and opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi population controls (`population.py`) | Not full Multiwfn coverage; limits depend on version, data, task and combination. Syntax/data checks are not native or scientific validation |
-| CUBE analysis | Streaming checks; aligned density difference and planar profiles; MO statistics and ESP conversion/surface statistics | No resampling or registration; no periodic Bader/REPEAT partitioning, work functions or general all-electron nuclear ESP certification |
-| Populations, vibrations and thermochemistry | CP2K 2026.2 Mulliken/Lowdin/Hirshfeld `.out` and LibVori `.voronoi` charge-table parsing (`populations`); molecular/periodic partial-Hessian vibration and IR intensity observation + Lorentzian/Gaussian broadening (`ir-spectrum`); pure-Python built-in RRHO/Grimme/Truhlar thermochemistry (default) plus backward-compatible external Shermo 2.6.2 / `shermo-read` | Not full periodic phonons; separate reference-state and convergence validation required |
+| Input generation | Bounded GPW/GAPW and GFN-xTB tasks; non-hybrid and hybrid DFT; basis registry, DFT+U, magnetism, fixed atoms, CDD, vibrations, CUBE requests, SCF mixing/smearing/outer-SCF/restart controls (`scf_settings.py`, `restart_settings.py`), opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi population controls (`population.py`), CP2K `2026.2` `&PRINT/&DOS`/`&PDOS`/`&BAND_STRUCTURE` (`electronic_structure.py`), centering/dipole/work-function prep (`surface_settings.py`), and SCCS/GC-SCF (`electrochem_settings.py`) | Not full Multiwfn coverage; limits depend on version, data, task and combination. Syntax/data checks are not native or scientific validation |
+| CUBE and surface analysis | Streaming checks; aligned density difference and planar profiles; MO statistics and ESP conversion/surface statistics; built-in streaming work-function workflow (`work-function`, single-plateau and Bengtsson dual-plateau dipole step) | No resampling or registration; no periodic Bader/REPEAT partitioning or general all-electron nuclear ESP certification |
+| Electronic structure, populations, vibrations and thermochemistry | Built-in `.pdos`/`.dos`/`.bs` DOS broadening (`dos`) and `.bs` band-structure VBM/CBM/gap analysis (`band-structure`); CP2K 2026.2 Mulliken/Lowdin/Hirshfeld `.out` and LibVori `.voronoi` charge-table parsing (`populations`); molecular/periodic partial-Hessian vibration and IR intensity observation + Lorentzian/Gaussian broadening (`ir-spectrum`); pure-Python built-in RRHO/Grimme/Truhlar thermochemistry (default) plus backward-compatible external Shermo 2.6.2 / `shermo-read` | Not full periodic phonons; separate reference-state and convergence validation required |
 | Companion viewer | Optional explicit X11 and bounded headless PNG workflows | Supported flags depend on the companion version; no general interactive rendering validation |
 | Packaging and CI | Core-only and extras CI definitions, offline sdist/wheel audit and clean-venv smoke workflow | Not publication or a project licensing decision; see historical checks for actual coverage |
-| Agent and MCP | Optional local stdio MCP server (`cp2kkit-mcp`, tool contract `1.2.0`): 9 read-only tools by default (`discover`, `parse_output`, `assess_quality`, `inspect_structure`, `parse_vibration`, `check_cube`, `parse_populations`, `compute_thermochemistry`, `preview_input`) plus opt-in `--allow-publish` exclusive `publish_input` and optional `--cp2k-data-dir` over Linux `dir_fd`/`O_NOFOLLOW` and isolated worker | Linux local stdio only; no execution, deletion, overwrite, HTTP transport, or unverified third-party host integration |
+| Agent and MCP | Optional local stdio MCP server (`cp2kkit-mcp`, tool contract `1.3.0`): 12 read-only tools by default (`discover`, `parse_output`, `assess_quality`, `inspect_structure`, `parse_vibration`, `check_cube`, `parse_populations`, `compute_thermochemistry`, `analyze_dos`, `analyze_band_structure`, `compute_work_function`, `preview_input`) plus opt-in `--allow-publish` exclusive `publish_input` and optional `--cp2k-data-dir` over Linux `dir_fd`/`O_NOFOLLOW` and isolated worker | Linux local stdio only; no execution, deletion, overwrite, HTTP transport, or unverified third-party host integration |
 
 ## Recent 0.5.x–0.6.x milestones
 
 See [CHANGELOG.md](../CHANGELOG.md) for full release notes.
 
+- **0.6.2:** Added CP2K `2026.2` `&PRINT/&DOS` (`&CURVE`/`&PDOS`/`&LDOS`) and
+  `&BAND_STRUCTURE` (`&KPOINT_SET`) input generation (`electronic_structure.py`)
+  plus pure-Python built-in `.pdos`/`.dos`/`.bs` broadening (`dos_results.py`,
+  `dos`) and band-structure VBM/CBM/gap extraction (`band_results.py`,
+  `band-structure`); added explicit centering (`213`), Bengtsson surface dipole
+  correction (`920`), work-function prep (`612`), built-in streaming
+  `work-function` (`surface_settings.py`, `workfunction.py`), optional SCCS
+  (`901`–`903`, `ANDREUSSI`/`SAA_ANDREUSSI`), and bounded explicit-constraint
+  GC-SCF (`921`, `electrochem_settings.py`); bumped MCP tool contract to
+  `1.3.0` (12 read-only tools + opt-in `publish_input`); added 8 anonymized
+  real CP2K `2026.2` electronic-structure/surface/SCCS/GC-SCF fixtures.
 - **0.6.1:** Split `agent.py` into focused internal modules; added SCF mixing/
   smearing/outer-SCF/restart controls (`scf_settings.py`,
   `restart_settings.py`), atomic population inputs and `.out`/`.voronoi`
@@ -66,9 +120,11 @@ numbering (`1–7`).
 
 The product direction is a **self-contained CP2K workflow toolkit**: everyday
 CP2K input preparation, output diagnosis, electronic-structure analysis,
-real-space CUBE analysis, thermochemistry, reaction paths, visualization (via
-`cp2kkit-viewer`), and Agent/MCP tooling should run inside `cp2kkit` without
-requiring external Multiwfn, Shermo, VMD, or ad-hoc script chains.
+real-space CUBE analysis, thermochemistry, reaction paths, standard data export,
+and Agent/MCP tooling should run inside `cp2kkit` without requiring external
+Multiwfn, Shermo, VMD, or ad-hoc script chains. Interactive 3D visualization,
+rendering, and specialized wavefunction topology stay optional external
+workflows consuming standard exported formats.
 
 Architectural rules:
 
@@ -111,9 +167,9 @@ CP2K `v2026.2` source verification, never silently overriding physical settings.
 | Stage | Self-contained workflow scope (input + post-processing + visualization) | Target menu IDs and boundary |
 |---|---|---|
 | `0.6.1` (**implemented**): SCF robustness, populations & built-in thermochemistry | Split `agent.py` into internal modules; closed `CELL_OPT`/population/IR anonymized real CP2K `2026.2` fixtures; density mixing (`DIRECT_P_MIXING`, `BROYDEN_MIXING`, `PULAY_MIXING`, `NEW_PULAY_MIXING`, `KERKER_MIXING`), smearing (`FERMI_DIRAC`, `GAUSSIAN`, `METHFESSEL_PAXTON`, `MARZARI_VANDERBILT`), `OUTER_SCF`, `EPS_DEFAULT`, and WFN/MOTION restart controls; Mulliken/Lowdin/Hirshfeld/LibVori Voronoi inputs + `.out`/`.voronoi` parsing; built-in pure-Python RRHO/Grimme/Truhlar thermochemistry (default) + IR broadening/plotting; MCP `1.2.0` | `304`, `323`, `330–331`, `340`, `520–524`, `630`, TUI `5/5`, `7/t`, `7/i`; `shermo-read` and `--shermo` retained |
-| `0.6.2` (next): Electronic structure & surface/electrochemistry | CP2K `2026.2` `&PRINT/&DOS` (`&CURVE`/`&PDOS`) and k-point band paths (`&KPOINT_SET`), paired with built-in `.pdos`/DOS broadening/plotting, `.bs` band-structure parsing (VBM/CBM, direct/indirect gap, plotting), and k-point eigenvalue DOS/gap extraction; explicit centering (`213`), surface dipole correction, and **built-in work-function workflow** (`v_hartree` planar average + Fermi level + dipole correction); optional SCCS implicit solvation (`ANDREUSSI`, `SAA_ANDREUSSI`) and bounded explicit-constraint GC-SCF (`&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`) | `213`, `612`, `620–622`, `901–903`, `920–921` (`214` shipped in `0.6.0`). Verify CP2K `2026.2` section/periodicity gates explicitly; reject missing prerequisites |
-| `0.6.3`: Reaction paths & transition states (CI-NEB / BAND & Dimer) | Strict endpoint atom/cell/PBC verification; linear/IDPP initial-path generation (optional `cp2kkit[science]` acceleration for IDPP); BAND/CI-NEB and Dimer transition-state inputs; built-in BAND output analysis (energy profiles, force/step convergence, candidate TS extraction, PBC wrapping, and R-TS-P trajectory/plot export) | `801–807`, plus read-only path analysis. Never execute CP2K or submit jobs |
-| `0.6.4`: Self-contained 3D CUBE analysis (Bader, REPEAT, slices & extra exports) | **3D periodic Bader charge partitioning** from CP2K `E_DENSITY_CUBE` (explicit pseudopotential valence `q` check and fragment charge sums); **periodic REPEAT ESP charge fitting** from CP2K `v_hartree` CUBE; **2D planar slices and 1D line profiles** across density, CDD, ESP, ELF, and spin-density CUBEs; additional CUBE channels (`ELF`, `V_XC`, `EFIELD`) and `&MO_MOLDEN`/`&MO_KP` compatibility export; expanded `cp2kkit-viewer` rendering | `530`, `606`, `611`, `630`, core CUBE contracts + optional `cp2kkit[science]` (`numpy`/`scipy`). Defer general real-space wavefunction topology (AIM/RDG/IGMH from `.molden`) |
+| `0.6.2` (**implemented**): Electronic structure & surface/electrochemistry | CP2K `2026.2` `&PRINT/&DOS` (`&CURVE`/`&PDOS`/`&LDOS`) and k-point band paths (`&KPOINT_SET`), paired with built-in `.pdos`/DOS broadening/plotting (`dos`), `.bs` band-structure parsing (VBM/CBM, direct/indirect gap, plotting, `band-structure`), and k-point eigenvalue DOS/gap extraction; explicit centering (`213`), surface dipole correction (`920`), and **built-in work-function workflow** (`work-function`: streaming `v_hartree` planar average + Fermi level + dipole correction); optional SCCS implicit solvation (`ANDREUSSI`, `SAA_ANDREUSSI`) and bounded explicit-constraint GC-SCF (`&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`); MCP `1.3.0` | `213`, `612`, `620–622`, `901–903`, `920–921`, TUI `5/6`, `5/7`, `6/6` (`214` shipped in `0.6.0`). CP2K `2026.2` section/periodicity/solver/smearing gates enforced explicitly |
+| `0.6.3` (next): Reaction paths & transition states (CI-NEB / BAND & Dimer) | Strict endpoint atom/cell/PBC verification; linear/IDPP initial-path generation (optional `cp2kkit[science]` acceleration for IDPP); BAND/CI-NEB and Dimer transition-state inputs; built-in BAND output analysis (energy profiles, force/step convergence, candidate TS extraction, PBC wrapping, and R-TS-P trajectory/plot export) | `801–807`, plus read-only path analysis. Never execute CP2K or submit jobs |
+| `0.6.4`: Self-contained 3D CUBE analysis (Bader, REPEAT, slices & extra exports) | **3D periodic Bader charge partitioning** from CP2K `E_DENSITY_CUBE` (explicit pseudopotential valence `q` check and fragment charge sums); **periodic REPEAT ESP charge fitting** from CP2K `v_hartree` CUBE; **2D planar slices and 1D line profiles** across density, CDD, ESP, ELF, and spin-density CUBEs; additional CUBE channels (`ELF`, `V_XC`, `EFIELD`) and `&MO_MOLDEN`/`&MO_KP` compatibility export; viewer-independent field exports with documented units | `530`, `606`, `611`, `630`, core CUBE contracts + optional `cp2kkit[science]` (`numpy`/`scipy`). Defer general real-space wavefunction topology (AIM/RDG/IGMH from `.molden`) |
 | `0.7.x` (demand-driven): Excited states, MD, convergence protocols & specialized methods | **TDDFT closed loop** (singlet/triplet, `NSTATES`, sTDA, excited-state forces/opt, SOC-TDDFT + UV-Vis broadening); **MD closed loop** (NVE/NVT/NPT, thermostats/barostats + T/E/P/cell evolution, RDF, MSD, frame extraction); **protected multi-file convergence protocols** (`CUTOFF`/`REL_CUTOFF`/k-point sweeps + plots); specialized tasks on demand (BSSE `660`, Raman/NMR/polarizability/XAS_TDP/CDFT, k-point RI-HFX, DFT-D4, correlated/semiempirical/`FIST`); `AGENT-3` capability registries | `130`, `150`, `511`, `642`, `650–654`, `660`, `700–721`, `1010–1012`. Demand-driven only; no delivery commitment |
 
 ### Track 4: Ongoing delivery discipline
@@ -258,10 +314,10 @@ upstream defaults or emission of unchecked target-version keywords.
 
 1. **Defaults, SCF, and boundary behavior:** Poisson solver (`214`), density
    mixing (`330`/`331`), smearing distributions (`340`), outer SCF (`323`),
-   `EPS_DEFAULT` (`304`), and WFN/MOTION restart controls (`520`–`524`) landed
-   in `0.6.0–0.6.1`. Remaining candidates: low-dimensional vacuum, explicit
-   centering (`213`), cell repetition, external structure links, and k-point
-   symmetry (`311`).
+   `EPS_DEFAULT` (`304`), WFN/MOTION restart controls (`520`–`524`), and
+   explicit centering (`213`) landed in `0.6.0–0.6.2`. Remaining candidates:
+   low-dimensional vacuum, cell repetition, external structure links, and
+   k-point symmetry (`311`).
 2. **KIND, spin and constraints:** Build on explicit Ueff/L, collinear seeds,
    and fixed atoms. Review independent KIND/basis/potential controls, broader
    +U d/f ranges, CDFT, additional constraints, and anisotropic pressure.
@@ -275,14 +331,15 @@ upstream defaults or emission of unchecked target-version keywords.
    XAS_TDP (never automatic execution or submission).
 5. **Environment and outputs:** Mulliken/Lowdin/Hirshfeld/LibVori Voronoi
    inputs (`630`), `.out`/`.voronoi` parsing (`populations`), built-in RRHO/QH
-   thermochemistry, and IR broadening (`ir-spectrum`) landed in `0.6.1`.
-   Remaining candidates: SCCS (`ANDREUSSI`/`SAA_ANDREUSSI`), explicit-constraint
-   GC-SCF (`&GCE` + `&PLANAR_COUNTER_CHARGE`), external fields, surface dipole
-   correction, `&PRINT/&DOS` (`&CURVE`/`&PDOS`), k-point band paths,
-   `&MO_MOLDEN`/`&MO_KP`, additional CUBE channels (`ELF`/`V_XC`/`EFIELD`),
-   trajectory cadence, and protected cutoff/k-point convergence protocols,
-   paired with built-in periodic Bader, REPEAT, 2D slices, and PDOS/band/
-   work-function post-processing.
+   thermochemistry, and IR broadening (`ir-spectrum`) landed in `0.6.1`; SCCS
+   (`901`–`903`), explicit-constraint GC-SCF (`921`), surface dipole correction
+   (`920`), work-function prep/analysis (`612`, `work-function`), `&PRINT/&DOS`
+   (`&CURVE`/`&PDOS`/`&LDOS`, `620`–`621`), k-point band paths (`622`), and
+   built-in `dos`/`band-structure` analysis landed in `0.6.2`. Remaining
+   candidates: external fields, `&MO_MOLDEN`/`&MO_KP`, additional CUBE channels
+   (`ELF`/`V_XC`/`EFIELD`), trajectory cadence, and protected cutoff/k-point
+   convergence protocols, paired with built-in periodic Bader, REPEAT, and
+   2D/1D slices.
 
 ### Acceptance and provenance
 

@@ -1,0 +1,168 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         2
+ DBCSR| OMP: Max number of threads                                             2
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                               example-host
+ **    ****   ******    PROGRAM STARTED BY                                   example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                       /example/cp2k/data
+ CP2K| Input file name                                                   h2o.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                   h2o_sccs
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| FFT library                                                       FFTW3
+ GLOBAL| Diagonalization library                                            ELPA
+ GLOBAL| Cholesky decomposition library                                ScaLAPACK
+ GLOBAL| DGEMM library                                                      BLAS
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| MPI I/O enabled                                                       T
+ GLOBAL| Total number of message passing processes                             1
+ GLOBAL| Number of distributed systems (nodes)                                 1
+ GLOBAL| Number of threads for this process                                    2
+ GLOBAL| This output is from process                                           0
+ GLOBAL| CPU model name                      Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          3
+                             - Shell sets:                                     3
+                             - Shells:                                        11
+                             - Primitive Cartesian functions:                 15
+                             - Cartesian basis functions:                     24
+                             - Spherical basis functions:                     23
+
+  Maximum angular momentum of- Orbital basis functions:                        2
+                             - Local part of the GTH pseudopotential:          2
+                             - Non-local part of the GTH pseudopotential:      0
+
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        --------------------------------------------------------
+                        max_scf:                                              40
+                        max_scf_history:                                       0
+                        max_diis:                                              4
+                        --------------------------------------------------------
+                        eps_scf:                                        1.00E-05
+                        eps_scf_history:                                0.00E+00
+                        eps_diis:                                       0.00E+00
+                        eps_eigval:                                     1.00E-05
+                        --------------------------------------------------------
+                        level_shift [a.u.]:                             0.000000
+                        --------------------------------------------------------
+                        Outer loop SCF in use 
+                        No variables optimised in outer loop
+                        eps_scf                                         1.00E-05
+                        max_scf                                               20
+                        No outer loop optimization
+                        step_size                                       5.00E-01
+
+ Extrapolation method: initial_guess
+
+ Number of electrons:                                                          8
+ Number of occupied orbitals:                                                  4
+ Number of molecular orbitals:                                                 4
+
+ Number of orbital functions:                                                 23
+ Number of independent orbital functions:                                     23
+
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  ----------------------------------- OT ---------------------------------------
+  Minimizer      : DIIS                : direct inversion
+                                         in the iterative subspace
+                                         using   7 DIIS vectors
+                                         safer DIIS on
+  Preconditioner : FULL_ALL            : diagonalization, state selective
+  Precond_solver : DEFAULT
+  stepsize       :    0.15000000                  energy_gap     :    0.08000000
+  eps_taylor     :   0.10000E-15                  max_taylor     :             4
+  ----------------------------------- OT ---------------------------------------
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 OT DIIS     0.15E+00    0.3     0.28355457       -16.7709604264 -1.68E+01
+     9 OT DIIS     0.15E+00    1.2     0.00001219       -17.2301299073  1.08E-07
+    10 OT DIIS     0.15E+00    0.9     0.00000229       -17.2301299942 -8.69E-08
+
+  *** SCF run converged in    10 steps ***
+
+
+  Electronic density on regular grids:         -7.9999954148        0.0000045852
+  Core density on regular grids:                8.0000000504        0.0000000504
+  Total charge density on r-space grids:        0.0000046356
+  Total charge density g-space grids:           0.0000046356
+
+  Overlap energy of the core charge distribution:               0.00000006696051
+  Self energy of the core charge distribution:                -44.34715499673765
+  Core Hamiltonian energy:                                     12.93328681782176
+  Hartree energy:                                              18.43662223011355
+  Exchange-correlation energy:                                 -4.24039533947845
+
+  SCCS| Hartree energy of solute and solvent [Hartree]         18.42413345724940
+  SCCS| Hartree energy of the solute only    [Hartree]         18.43662223011355
+  SCCS| Polarisation energy                  [Hartree]         -0.01248877286414
+  SCCS|                                      [kcal/mol]                   -7.837
+  SCCS| Cavitation energy                    [Hartree]          0.01269783862759
+  SCCS|                                      [kcal/mol]                    7.968
+  SCCS| Dispersion free energy               [Hartree]          0.00000000000000
+  SCCS|                                      [kcal/mol]                    0.000
+  SCCS| Repulsion free energy                [Hartree]          0.00000000000000
+  SCCS|                                      [kcal/mol]                    0.000
+  SCCS| Solvation free energy                [Hartree]          0.00020906576344
+  SCCS|                                      [kcal/mol]                    0.131
+
+  Total energy:                                               -17.23012999418443
+
+  outer SCF iter =    1 RMS gradient =   0.23E-05 energy =        -17.2301299942
+  outer SCF loop converged in   1 iterations or   10 steps
+
+  
+  Using OT eigensolver for additional unoccupied orbitals spin            1
+  Lowest Eigenvalues of the unoccupied subspace spin            1
+ -----------------------------------------------------
+ OT| Eigensolver reached convergence in 115 iterations
+       0.17910811      0.20441359      0.36668302      0.39303869
+
+   Calculate DOS at iteration step                                   0
+
+   Calculate DOS at iteration step                                   0
+
+   Calculate PDOS at iteration step                                  0
+
+   Use                4    additional unoccupied KS orbitals
+
+              ---- PDOS: start iteration on the KS states --- 
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -17.230129994184431
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                                   example-host
+ **    ****   ******    PROGRAM RAN BY                                       example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

@@ -1,12 +1,13 @@
-# Agent MCP contract (AGENT-1/AGENT-2+, software 0.6.1)
+# Agent MCP contract (AGENT-1/AGENT-2+, software 0.6.2)
 
 This document defines the public tool, error, safety, and transport contract for
 the optional local stdio Model Context Protocol (MCP) adapter introduced in
-cp2kkit `0.5.4` (AGENT-1), extended in `0.6.0` (AGENT-2), and extended with
-atomic population parsing and built-in thermochemistry in `0.6.1`.
+cp2kkit `0.5.4` (AGENT-1), extended in `0.6.0` (AGENT-2), extended in `0.6.1`
+(`1.2.0`), and extended with DOS/band-structure/work-function analysis in
+`0.6.2` (`1.3.0`).
 
-- **Toolkit software version:** `0.6.1`
-- **Tool contract version:** `1.2.0` (backward-compatible minor extension of `1.1.0`; independent of software and exchange schema versions)
+- **Toolkit software version:** `0.6.2`
+- **Tool contract version:** `1.3.0` (backward-compatible minor extension of `1.2.0`; independent of software and exchange schema versions)
 - **Interchange schema:** `0.1.0` (unchanged; MCP tool payloads are bounded tool
   projections and do not masquerade as full `schema_version: 0.1.0` exports)
 - **Verified MCP protocol handshake baseline:** `2025-11-25` (negotiated at runtime;
@@ -23,7 +24,7 @@ Install the optional extra `cp2kkit[mcp]` (`mcp>=2.3.0,<3`) to run the local
 stdio server:
 
 ```bash
-# Default strictly read-only mode (9 read-only tools):
+# Default strictly read-only mode (12 read-only tools):
 cp2kkit-mcp --workspace /canonical/absolute/path/to/runs
 
 # Optional exclusive new-file publication and operator-pinned CP2K data dir:
@@ -39,7 +40,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src" python -B -m cp2kkit.mcp_server 
   --workspace /canonical/absolute/path/to/runs
 ```
 
-- `cp2kkit-mcp --version` prints `cp2kkit-mcp <version> (tool-contract 1.2.0)`
+- `cp2kkit-mcp --version` prints `cp2kkit-mcp <version> (tool-contract 1.3.0)`
   and exits `0` without requiring `mcp`.
 - Missing `--workspace`, invalid `--cp2k-data-dir`, or invalid CLI flags exit
   `2` with diagnostics on stderr.
@@ -66,6 +67,16 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src" python -B -m cp2kkit.mcp_server 
   - Phase 1/2 SCF mixing/smearing/restart and atomic population fields in
     `cp2kkit_preview_input` and `cp2kkit_publish_input` (`wfn_restart_file`
     strictly validated as a workspace-relative path, never opened).
+- **Added in `0.6.2` (`1.3.0`):**
+  - Three curated read-only aggregate tools: `cp2kkit_analyze_dos` (`.pdos`/
+    `.dos`/`.bs` DOS broadening & Fermi alignment),
+    `cp2kkit_analyze_band_structure` (`.bs` VBM/CBM & direct/indirect gap
+    extraction), and `cp2kkit_compute_work_function` (bounded streaming
+    `v_hartree` CUBE planar average + `.out`/`.pdos`/explicit Fermi level +
+    dual-plateau dipole step detection).
+  - Full `0.6.2` electronic-structure, centering, dipole, work-function, SCCS,
+    and GC-SCF `InputSettings` fields in `cp2kkit_preview_input` and
+    `cp2kkit_publish_input`.
 - **Explicitly excluded:** HTTP or remote transports, per-session workspace
   root changes, arbitrary file reading, arbitrary shell execution, CP2K/Shermo/
   viewer execution, scheduler actions, file deletion or overwrite, and
@@ -141,7 +152,7 @@ to the ordinary `cp2kkit` CLI.
 
 ## 3. Tool definitions and projections
 
-All nine read-only tools advertise `readOnlyHint: true`,
+All twelve read-only tools advertise `readOnlyHint: true`,
 `destructiveHint: false`, `idempotentHint: true`, and `openWorldHint: false`.
 When `--allow-publish` is enabled, `cp2kkit_publish_input` advertises
 `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, and
@@ -157,9 +168,9 @@ Every tool response returns its authoritative JSON object in MCP
 ### Envelopes
 
 - **Success (`isError: false`):**
-  `{"tool_contract_version": "1.2.0", "toolkit_version": "0.6.1", "ok": true, "data": ...}`
+  `{"tool_contract_version": "1.3.0", "toolkit_version": "0.6.2", "ok": true, "data": ...}`
 - **Tool execution error (`isError: true`):**
-  `{"tool_contract_version": "1.2.0", "toolkit_version": "0.6.1", "ok": false, "error": {"code": "...", "message": "...", "details": {...}}}`
+  `{"tool_contract_version": "1.3.0", "toolkit_version": "0.6.2", "ok": false, "error": {"code": "...", "message": "...", "details": {...}}}`
 
 ### Tools
 
@@ -173,6 +184,9 @@ Every tool response returns its authoritative JSON object in MCP
 | `cp2kkit_check_cube` | Read-only. `path` (`.cube`), optional `dialect`, `length_unit`, `scalar_type`, `scalar_unit` | `source`, `dialect`, `atom_count`, `shape`, `signed_counts`, `expected_value_count`, `origin`, `vectors`, `length_unit`, `voxel_volume`, `scalar_type`, `scalar_unit`, `orbital_header`, `potential_convention`, `traversal`, `statistics` (`value_count`, `minimum`, `maximum`, `sum`, `sum_unit`, `integral`, `positive_integral`, `negative_integral`), `warning_count`, `validation` (`format_valid: true`, `calculation_settings_verified: false`, `real_cp2k_runtime_validated: false`). Omits raw comment lines and atom coordinate lists. |
 | `cp2kkit_parse_populations` | Read-only. `path` (`.out`/`.log`/`.voronoi`), optional `method` (`mulliken`/`lowdin`/`hirshfeld`/`voronoi`), `segment` (`>=1`), `last_only` | `source`, `source_format`, `software`, `software_version`, `run_type`, `table_count`, `methods_found`, `all_complete`, `tables[]` (per-table `method`, `segment`, `occurrence`, `spin_polarized`, `complete`, `atoms[]` capped at 512 with `atoms_omitted`, `reported_totals`, `computed_sums`, `charge_sum_discrepancy`, `warning_count`), `warnings[]`. |
 | `cp2kkit_compute_thermochemistry` | Read-only (zero external processes). `vibration_path`, `geometry_path`, `frame`, `multiplicity`, `confirm_reference: true`, explicit `masses_amu` or `element_masses`, optional `energy_path`, `energy_segment`, `segment`, `block`, `thermo_model`, `active_atoms`, `temperature_k`, `pressure_atm`, `frequency_scale`, `low_frequency` (`harmonic`/`grimme`/`truhlar`), `low_frequency_cutoff_cm_1`, `symmetry_number` | `backend` (`"builtin"`), `thermo_model`, `standard_state`, `temperature`, `pressure`, `rotational_symmetry_number`, `rotational_symmetry_origin`, `linear`, `mode_count`, `damped_low_frequency_mode_count`, `low_frequency_treatment`, `low_frequency_cutoff`, `frequency_scales`, `electronic_energy`, `zero_point_energy`, `thermal_corrections`, `corrected_totals`, `entropy`, `heat_capacity_cv`, `heat_capacity_cp`, `components`, `vibration_source`, `geometry_source`, `energy_source`, `warnings[]`. |
+| `cp2kkit_analyze_dos` | Read-only. `paths[]` (1–16 workspace-relative `.pdos`/`.dos`/`.bs` files, 32 MiB cumulative cap), optional `lineshape` (`gaussian`/`lorentzian`/`pseudo_voigt`), `fwhm_ev` (`>0`), `voigt_mixing` (`[0, 1]`), `energy_zero` (`auto`/`fermi`/`hoco`/`absolute`), `e_min_ev`, `e_max_ev`, `points` (`2..50001`), `occ_threshold` (`(0, 2)`), `fermi_energy_ev` | `source_mode`, `software`, `sources[]`, `spin_polarized`, `energy_unit` (`"eV"`), `dos_unit`, `energy_zero_requested`, `energy_zero_resolved`, `energy_reference_ev`, `e_fermi_ev`, `e_hoco_ev`, `gap_type`, `band_gap_ev`, `direct_gap_ev`, `vbm_ev`, `cbm_ev`, `broadening`, `range_ev`, `total_points`, `sampled_points`, `downsampled`, `curve_columns[]`, `kinds[]`, `sample_energy_ev[]`, `sample_total_dos`, `warnings[]`. |
+| `cp2kkit_analyze_band_structure` | Read-only. `path` (`.bs`), optional `structure_path`, `frame` (XYZ only), `output_path` (`.out`/`.log`/`.pdos`), `segment` (`>=1`), `occ_threshold` (`(0, 2)`), `energy_zero` (`auto`/`vbm`/`fermi`/`absolute`), `fermi_energy_ev` | `source`, `software`, `observed_energy_unit`, `energy_unit` (`"eV"`), `k_distance_unit`, `k_distance_convention`, `spin_polarized`, `spins[]`, `occ_threshold`, `energy_zero_requested`, `energy_zero_resolved`, `energy_reference_ev`, `fermi_energy_ev`, `set_count`, `total_kpoints_per_spin`, `band_count`, `gap_type`, `indirect_gap_ev`, `direct_gap_ev`, `vbm`, `cbm`, `direct_gap`, `spin_summaries[]`, `sets[]`, `ticks[]`, `warnings[]`. |
+| `cp2kkit_compute_work_function` | Read-only (bounded streaming CUBE). `cube_path` (`.cube`), optional `axis` (`x`/`y`/`z`), `potential_convention`, `output_path` (`.out`/`.log`/`.pdos`), `segment` (`>=1`), `fermi_energy`, `fermi_unit` (`hartree`/`eV`), `vacuum_window`, `dipole_correction`, `slab_margin_angstrom`, `dialect`, `length_unit` (`bohr`/`angstrom`/`null`), `scalar_type`, `scalar_unit` | `software`, `cube_source`, `fermi_source`, `potential_convention`, `sign_convention`, `axis`, `mode` (`single_plateau`/`dipole_corrected_dual_plateau`), `energy_unit` (`"eV"`), `fermi_energy_hartree`, `fermi_energy_ev`, `vacuum_level_ev`, `work_function_ev`, `vacuum_std_ev`, `vacuum_lower_ev`, `vacuum_upper_ev`, `work_function_lower_ev`, `work_function_upper_ev`, `dipole_step_ev`, `dipole_step_position_angstrom`, `slab_dipole_e_angstrom`, `plane_count`, `sampled_plane_count`, `downsampled`, `sample_planes[]`, `validation`, `warnings[]`. |
 | `cp2kkit_preview_input` | Read-only (zero writes). `structure_path` (required), optional `frame`, `settings` (allowlisted semantic `InputSettings` keys), `output_path` (`.inp`, read-only collision/parent precheck), `include_input_text` (default `true`) | `source`, `data_dir_configured`, `data_sources[]`, `plan_kind` (`"dft"`/`"xtb"`/`"density_difference"`), `method`, `run_type`, `target_software`, `target_version`, `project`, `data_validation`, `runtime_validated` (`false`), `input_sha256`, `input_size_bytes`, `input_text` (or `null`), redacted `effective_settings`, `emitted_data_files`, `output_path`, `planned_files[]` (`path`, `kind`, `sha256`, `size_bytes`, `exists`, `parent_exists`), `warnings[]`, `warnings_omitted`. Reuses ARC-3 `prepare_input`/`render_input`/`build_manifest`. |
 | `cp2kkit_publish_input` | Opt-in write (`--allow-publish`). `structure_path` (required), `output_path` (required `.inp`), optional `frame`, `expected_source_sha256`, `settings` | `source`, `data_dir_configured`, `data_sources[]`, `plan_kind`, `method`, `run_type`, `target_software`, `target_version`, `project`, `data_validation`, `runtime_validated` (`false`), `input_sha256`, `published_files[]` (`path`, `kind`, `sha256`, `size_bytes`), `atomic_multi_file_guarantee` (`false`), `warnings[]`, `warnings_omitted`. Exclusively creates all planned files (single `.inp`, optional `.inp.json`, or CDD bundle) and never overwrites existing targets. |
 
@@ -256,6 +270,12 @@ Budgets are fixed in code and cannot be overridden by callers:
 | Vibration normal modes projected (`max_vibration_modes`) | 512 modes |
 | Population tables projected per call (`max_population_tables`) | 64 tables |
 | Population table atoms projected per table (`max_population_atoms`) | 512 atoms |
+| DOS input files per call (`max_dos_files`) | 16 files |
+| Cumulative DOS input bytes per call (`max_discover_total_bytes`) | 32 MiB |
+| DOS sampled curve points projected (`max_dos_sample_points`) | 256 points |
+| Band-structure k-point sets projected (`max_band_sets`) | 16 sets |
+| Band-structure k-points per spin (`max_band_kpoints`) | 512 k-points |
+| Work-function sampled planes projected (`max_work_function_planes`) | 256 planes |
 | Streaming CUBE byte limit (`max_cube_bytes`) | 64 MiB |
 | Streaming CUBE voxel limit (`max_cube_values`) | 2,000,000 voxels |
 | Inline preview `input_text` limit (`max_inline_input_text_bytes`) | 96 KiB |
@@ -299,22 +319,24 @@ a dedicated disposable calculation directory, never `$HOME` or a shared cluster
 root, and never run CP2K or Shermo as part of host verification.
 
 1. **Read-only default launch (`--workspace` only):**
-   Confirm `cp2kkit-mcp --version` prints `tool-contract 1.2.0`, `initialize`
+   Confirm `cp2kkit-mcp --version` prints `tool-contract 1.3.0`, `initialize`
    and `tools/list` succeed with zero non-JSON on stdout, and `tools/list`
-   exposes exactly the **9** read-only tools (excluding `cp2kkit_publish_input`).
+   exposes exactly the **12** read-only tools (excluding `cp2kkit_publish_input`).
 2. **Read-only inspection and preview calls:**
    Call `cp2kkit_discover`, `cp2kkit_parse_output`, `cp2kkit_assess_quality`,
    `cp2kkit_inspect_structure`, `cp2kkit_parse_vibration`, `cp2kkit_check_cube`,
-   `cp2kkit_parse_populations`, `cp2kkit_compute_thermochemistry`, and
-   `cp2kkit_preview_input`. Verify `structuredContent.ok == true`,
-   workspace-relative paths only, and zero filesystem changes afterward.
+   `cp2kkit_parse_populations`, `cp2kkit_compute_thermochemistry`,
+   `cp2kkit_analyze_dos`, `cp2kkit_analyze_band_structure`,
+   `cp2kkit_compute_work_function`, and `cp2kkit_preview_input`. Verify
+   `structuredContent.ok == true`, workspace-relative paths only, and zero
+   filesystem changes afterward.
 3. **Scientific non-pass vs. tool error separation:**
    Verify truncated outputs return `isError: false`, `ok: true`,
    `status: "not_passed"`. Verify `"../outside.out"` returns `isError: true`,
    `error.code: "path_denied"`, and calling `cp2kkit_publish_input` without
    `--allow-publish` returns `error.code: "write_disabled"`.
 4. **Opt-in publication check (`--allow-publish`, optional `--cp2k-data-dir`):**
-   On a disposable workspace, verify `tools/list` exposes all **10** tools,
+   On a disposable workspace, verify `tools/list` exposes all **13** tools,
    `cp2kkit_publish_input` creates a new `.inp` matching preview `input_sha256`,
    and repeating the exact same call returns `error.code: "output_exists"`
    without modifying the published file or leaking host paths.

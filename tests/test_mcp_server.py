@@ -148,6 +148,9 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                             "cp2kkit_check_cube",
                             "cp2kkit_parse_populations",
                             "cp2kkit_compute_thermochemistry",
+                            "cp2kkit_analyze_dos",
+                            "cp2kkit_analyze_band_structure",
+                            "cp2kkit_compute_work_function",
                             "cp2kkit_preview_input",
                         ],
                     )
@@ -251,7 +254,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
             send_msg({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             r2 = recv_msg()
             self.assertEqual(r2["id"], 2)
-            self.assertEqual(len(r2["result"]["tools"]), 9)
+            self.assertEqual(len(r2["result"]["tools"]), 12)
 
             send_msg({
                 "jsonrpc": "2.0",
@@ -433,7 +436,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                 # 6. Server factory builds cleanly (read-only vs allow_publish)
                 server, _ = create_mcp_server(root)
                 self.assertEqual(server.name, "cp2kkit")
-                self.assertEqual(len(TOOL_SPEC_BY_NAME), 10)
+                self.assertEqual(len(TOOL_SPEC_BY_NAME), 13)
 
         anyio.run(scenario)
 
@@ -452,7 +455,16 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
         (ws / "vib.out").write_text(_sample_vibration_output(), encoding="utf-8")
         (ws / "density.cube").write_text(_sample_cp2k_cube(), encoding="utf-8")
         real_dir = FIXTURES / "cp2k-2026.2-real"
-        for name in ("water_pop_rks.out", "water_vib_ir.out", "water_sp_passed.out"):
+        for name in (
+            "water_pop_rks.out",
+            "water_vib_ir.out",
+            "water_sp_passed.out",
+            "h2o_sccs-k1-1.pdos",
+            "h2o_sccs-k2-1.pdos",
+            "si2_eb.bs",
+            "slab_wf_dip-v_hartree.cube",
+            "slab_wf_dip.out",
+        ):
             shutil.copyfile(real_dir / name, ws / name)
         out_dir = ws / "runs"
         out_dir.mkdir()
@@ -514,6 +526,34 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                     jsonschema.validate(thermo_res.structured_content, schemas["cp2kkit_compute_thermochemistry"])
                     self.assertEqual(thermo_res.structured_content["data"]["backend"], "builtin")
 
+                    dos_res = await session.call_tool(
+                        "cp2kkit_analyze_dos",
+                        {"paths": ["h2o_sccs-k1-1.pdos", "h2o_sccs-k2-1.pdos"]},
+                    )
+                    self.assertFalse(dos_res.is_error)
+                    jsonschema.validate(dos_res.structured_content, schemas["cp2kkit_analyze_dos"])
+                    self.assertEqual(dos_res.structured_content["data"]["source_mode"], "pdos_discrete")
+
+                    band_res = await session.call_tool(
+                        "cp2kkit_analyze_band_structure",
+                        {"path": "si2_eb.bs"},
+                    )
+                    self.assertFalse(band_res.is_error)
+                    jsonschema.validate(band_res.structured_content, schemas["cp2kkit_analyze_band_structure"])
+                    self.assertEqual(band_res.structured_content["data"]["gap_type"], "indirect")
+
+                    wf_res = await session.call_tool(
+                        "cp2kkit_compute_work_function",
+                        {
+                            "cube_path": "slab_wf_dip-v_hartree.cube",
+                            "output_path": "slab_wf_dip.out",
+                            "dipole_correction": True,
+                        },
+                    )
+                    self.assertFalse(wf_res.is_error)
+                    jsonschema.validate(wf_res.structured_content, schemas["cp2kkit_compute_work_function"])
+                    self.assertEqual(wf_res.structured_content["data"]["mode"], "dipole_corrected_dual_plateau")
+
                     preview_res = await session.call_tool(
                         "cp2kkit_preview_input",
                         {
@@ -559,7 +599,7 @@ class McpProtocolAndLifecycleTests(unittest.TestCase):
                     await session.initialize()
                     listed = await session.list_tools()
                     schemas = {t.name: t.output_schema for t in listed.tools}
-                    self.assertEqual(len(listed.tools), 10)
+                    self.assertEqual(len(listed.tools), 13)
                     pub_tool = next(t for t in listed.tools if t.name == "cp2kkit_publish_input")
                     self.assertFalse(pub_tool.annotations.read_only_hint)
                     self.assertFalse(pub_tool.annotations.destructive_hint)

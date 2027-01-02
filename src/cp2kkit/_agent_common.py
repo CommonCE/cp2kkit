@@ -10,7 +10,7 @@ from typing import Any
 from . import __version__
 from .agent_workspace import MAX_CUBE_BYTES, MAX_CUBE_VALUES, AgentToolError
 
-TOOL_CONTRACT_VERSION = "1.2.0"
+TOOL_CONTRACT_VERSION = "1.3.0"
 MAX_SEGMENTS = 32
 MAX_EVIDENCE_LINES = 24
 MAX_AMBIGUOUS_CANDIDATES = 16
@@ -18,6 +18,11 @@ MAX_VIBRATION_MODES = 512
 MAX_AMBIGUOUS_VIBRATION_CANDIDATES = 16
 MAX_POPULATION_ATOMS = 512
 MAX_POPULATION_TABLES = 64
+MAX_DOS_FILES = 16
+MAX_DOS_SAMPLE_POINTS = 256
+MAX_BAND_SETS = 16
+MAX_BAND_KPOINTS = 512
+MAX_WORK_FUNCTION_PLANES = 256
 MAX_INLINE_INPUT_TEXT_BYTES = 96 * 1024
 MAX_WARNINGS = 64
 
@@ -59,6 +64,11 @@ class AgentBudgets:
     max_ambiguous_vibration_candidates: int = MAX_AMBIGUOUS_VIBRATION_CANDIDATES
     max_population_atoms: int = MAX_POPULATION_ATOMS
     max_population_tables: int = MAX_POPULATION_TABLES
+    max_dos_files: int = MAX_DOS_FILES
+    max_dos_sample_points: int = MAX_DOS_SAMPLE_POINTS
+    max_band_sets: int = MAX_BAND_SETS
+    max_band_kpoints: int = MAX_BAND_KPOINTS
+    max_work_function_planes: int = MAX_WORK_FUNCTION_PLANES
     max_inline_input_text_bytes: int = MAX_INLINE_INPUT_TEXT_BYTES
     max_warnings: int = MAX_WARNINGS
     max_cube_bytes: int = MAX_CUBE_BYTES

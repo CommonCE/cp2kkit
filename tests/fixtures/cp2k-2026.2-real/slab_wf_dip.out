@@ -1,0 +1,132 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         2
+ DBCSR| OMP: Max number of threads                                             2
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                               example-host
+ **    ****   ******    PROGRAM STARTED BY                                   example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                       /example/cp2k/data
+ CP2K| Input file name                                                  slab.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                    slab_wf
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| FFT library                                                       FFTW3
+ GLOBAL| Diagonalization library                                            ELPA
+ GLOBAL| Cholesky decomposition library                                ScaLAPACK
+ GLOBAL| DGEMM library                                                      BLAS
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| MPI I/O enabled                                                       T
+ GLOBAL| Total number of message passing processes                             1
+ GLOBAL| Number of distributed systems (nodes)                                 1
+ GLOBAL| Number of threads for this process                                    2
+ GLOBAL| This output is from process                                           0
+ GLOBAL| CPU model name                      Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          4
+                             - Shell sets:                                     4
+                             - Shells:                                        14
+                             - Primitive Cartesian functions:                 20
+                             - Cartesian basis functions:                     22
+                             - Spherical basis functions:                     22
+
+  Maximum angular momentum of- Orbital basis functions:                        1
+                             - Local part of the GTH pseudopotential:          6
+
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        --------------------------------------------------------
+                        max_scf:                                              80
+                        max_scf_history:                                       0
+                        max_diis:                                              4
+                        --------------------------------------------------------
+                        eps_scf:                                        1.00E-05
+                        eps_scf_history:                                0.00E+00
+                        eps_diis:                                       1.00E-01
+                        eps_eigval:                                     1.00E-05
+                        --------------------------------------------------------
+                        level_shift [a.u.]:                             0.000000
+                        added MOs                                         6    0
+                        --------------------------------------------------------
+                        Mixing method:                            BROYDEN_MIXING
+                                                charge density mixing in g-space
+                        --------------------------------------------------------
+                        Smear method:                                FERMI_DIRAC
+                        Electronic temperature [K]:                        300.0
+                        Electronic temperature [a.u.]:                  9.50E-04
+                        Accuracy threshold:                             1.00E-10
+                        --------------------------------------------------------
+                        No outer SCF
+
+ Extrapolation method: initial_guess
+
+ Number of electrons:                                                          8
+ Number of occupied orbitals:                                                  4
+ Number of molecular orbitals:                                                10
+
+ Number of orbital functions:                                                 22
+ Number of independent orbital functions:                                     22
+
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 NoMix/Diag. 0.30E+00    0.1     0.77056306       -14.8968172263 -1.49E+01
+    42 Broy./Diag. 0.30E+00    0.1     0.00002092       -15.8963189328  1.61E-05
+    43 Broy./Diag. 0.30E+00    0.1     0.00000108       -15.8962997427  1.92E-05
+
+  *** SCF run converged in    43 steps ***
+
+
+  Electronic density on regular grids:         -7.9999998182        0.0000001818
+  Core density on regular grids:                8.0000000205        0.0000000205
+  Total dipole moment perpendicular to 
+  the slab [electrons-Angstroem]:               0.1265040996
+  Total charge density on r-space grids:        0.0000002022
+  Total charge density g-space grids:           0.0000002022
+
+  Overlap energy of the core charge distribution:               0.00000000007005
+  Self energy of the core charge distribution:                -15.51521354756330
+  Core Hamiltonian energy:                                      1.42635720792496
+  Hartree energy:                                               2.35768843806047
+  Exchange-correlation energy:                                 -4.16499715916286
+  Electronic entropic energy:                                  -0.00013468330535
+  Fermi energy:                                                -0.13807221907586
+
+  Total energy:                                               -15.89629974272213
+  Total energy (extrapolated to T->0):                        -15.89623240106946
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -15.896299742722130
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                                   example-host
+ **    ****   ******    PROGRAM RAN BY                                       example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

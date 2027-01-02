@@ -2,7 +2,7 @@
 
 An independent CP2K toolkit for reading calculation outputs, post-processing
 scientific data, and preparing inputs without running CP2K.
-**v0.6.1 preliminary implementation**
+**v0.6.2 preliminary implementation**
 
 cp2kkit produces observations, exchange files, and proposed inputs via its
 Python API, CLI, TUI, and optional local MCP server. Downstream consumers own
@@ -67,6 +67,13 @@ not complete logs or CUBEs. See [fixture provenance](tests/fixtures/README.md).
 - `populations` parses RKS/UKS Mulliken, Lowdin, and Hirshfeld charge/spin
   tables from CP2K `.out`/`.log` and LibVori `.voronoi` frame tables, with
   `--method`, `--segment`, `--last`, `--strict`, and exclusive JSON/CSV export.
+- `dos` parses CP2K `.pdos` (multi-file species/spin merge), `&DOS` `.dos` /
+  `&CURVE` outputs, and `.bs` k-point eigenvalues, with Gaussian/Lorentzian/
+  Pseudo-Voigt broadening, Fermi alignment, exclusive CSV + schema `0.1.0` JSON
+  export, and optional Matplotlib PNG (`--plot-png`, exit `6` if absent).
+- `band-structure` parses CP2K `.bs` k-point paths, computing RKS/UKS VBM, CBM,
+  direct and indirect band gaps, and reciprocal-metric k-path distances with
+  exclusive CSV/JSON export and optional Matplotlib PNG (`--plot-png`).
 
 See [optimization observation contract](docs/geo-opt-contract.md) and
 [exchange schema](docs/schema.md).
@@ -100,7 +107,8 @@ spin, periodicity, and solver. It is not a full Multiwfn port.
 | State, SCF, and constraints | Charge/multiplicity, explicit DFT+U, collinear magnetic initial states (not fixed moments), explicit 1-based fixed atoms, explicit `--poisson-solver` (`PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`), `EPS_DEFAULT`, OT `OUTER_SCF` toggle, diagonalization density mixing (`DIRECT_P_MIXING`/`BROYDEN_MIXING`/`PULAY_MIXING`/`NEW_PULAY_MIXING`/`KERKER_MIXING`), smearing (`FERMI_DIRAC` [K], `GAUSSIAN`/`METHFESSEL_PAXTON`/`MARZARI_VANDERBILT` [eV]), and independent WFN/MOTION restart write, backup, and `SCF_GUESS`/`WFN_RESTART_FILE_NAME` controls |
 | Density-difference preparation (CDD) | Whole/A/B single-point inputs and an atom-mapping CSV, with optional bundle JSON; explicit fragment states and all-new output paths are required |
 | Vibrations | Bounded isolated molecular and periodic surface partial-Hessian inputs for target CP2K 2026.2; the surface path requires explicit fixed atoms and at least one active atom, not full periodic phonons |
-| CUBE and population requests | Electron/spin density, opt-in target-2026.2 GPW Gamma native potential/frontier orbitals, and opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi (`--libvori-available`) population print blocks |
+| CUBE, electronic-structure, and population requests | Electron/spin density, opt-in target-2026.2 GPW Gamma native potential/frontier orbitals, work-function preparation (`612`), unified `&PRINT/&DOS` (`&CURVE`/`&PDOS`/`&LDOS`, `620`/`621`), k-point `&BAND_STRUCTURE` (`&KPOINT_SET`, `622`), and opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi (`--libvori-available`, `630`) print blocks |
+| Surface, solvation, and electrochemistry | Explicit centering (`213`: `off`, `cp2k` `&CENTER_COORDINATES` with explicit `[angstrom]` `CENTER_POINT`, or `slab-x`/`slab-y`/`slab-z`), Bengtsson surface dipole correction (`920`), optional SCCS implicit solvation (`901`–`903`: `ANDREUSSI` and 3D-periodic `SAA_ANDREUSSI`), and bounded explicit-constraint GC-SCF (`921`: `&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE` requiring `PERIODIC XYZ`, `DIAGONALIZATION`, `FERMI_DIRAC`, and `SAA_ANDREUSSI`) |
 
 Use explicit `--periodic` for plain XYZ. Use `--data-dir` or explicit data files
 where supported to verify selected library entries and record hashes. Build
@@ -122,6 +130,7 @@ See the [generation guide](docs/input-generation.md), [basis selection](docs/bas
 | `cube-planar` | Export native grid-index plane averages and cumulative density integrals to CSV with JSON provenance, including skew grids |
 | `cube-mo` | Analyze signed orbital amplitudes, including normalization, lobe weights, localization, and isovalue recommendations; optionally write orbital density or planar CSV |
 | `cube-esp` | Convert a declared or recognized potential convention to physical ESP; optionally export a converted CUBE or planar CSV, or analyze ESP on a matching electron-density isosurface |
+| `work-function` | Stream a native CP2K `v_hartree` CUBE for planar-averaged electron potential energy, pair with `.out`/`.pdos` or explicit Fermi energy, detect symmetric single-plateau or Bengtsson dual-plateau dipole steps, and export exclusive CSV/JSON plus optional Matplotlib PNG |
 
 CP2K's native `V_HARTREE_CUBE` has the opposite sign to physical ESP; generation
 only requests the native field. `cube-diff` and `cube-planar` remain density-only.
@@ -169,14 +178,16 @@ quantitative ESP surface statistics. See the
 ### Optional local MCP server
 
 With `cp2kkit[mcp]` installed on Linux, `cp2kkit-mcp --workspace /canonical/path/to/runs`
-starts a strictly read-only local stdio server (`tool-contract 1.2.0`) exposing
-**nine** read-only tools over shared domain logic: `cp2kkit_discover`,
+starts a strictly read-only local stdio server (`tool-contract 1.3.0`) exposing
+**twelve** read-only tools over shared domain logic: `cp2kkit_discover`,
 `cp2kkit_parse_output`, `cp2kkit_assess_quality`, `cp2kkit_inspect_structure`,
 `cp2kkit_parse_vibration`, `cp2kkit_check_cube`, `cp2kkit_parse_populations`,
-`cp2kkit_compute_thermochemistry`, and zero-write `cp2kkit_preview_input`. Pass
-`--allow-publish` to also advertise exclusive new-file publication via
-`cp2kkit_publish_input` (never overwriting existing targets), and optionally pin
-read-only CP2K libraries with `--cp2k-data-dir`. The server pins roots via
+`cp2kkit_compute_thermochemistry`, `cp2kkit_analyze_dos`,
+`cp2kkit_analyze_band_structure`, `cp2kkit_compute_work_function`, and
+zero-write `cp2kkit_preview_input`. Pass `--allow-publish` to also advertise
+exclusive new-file publication via `cp2kkit_publish_input` (never overwriting
+existing targets), and optionally pin read-only CP2K libraries with
+`--cp2k-data-dir`. The server pins roots via
 `dir_fd`/`O_NOFOLLOW`, rejects symlinks/non-regular/multi-hard-link files and
 parent traversal, enforces fixed byte/line/table/voxel/timeout budgets in an
 isolated worker, and redacts raw log lines and host paths. It never overwrites
@@ -196,8 +207,8 @@ stdout**; use explicit subcommands for pipes and automation. Rich is optional;
 | 2 | Structure details |
 | 3 | Export structure |
 | 4 | Generate CP2K input |
-| 5 | Output analysis: quality, parse/export, plots, trajectory matching, atomic populations |
-| 6 | CUBE analysis: check, subtract, planar, MO, ESP |
+| 5 | Output analysis: quality, parse/export, plots, trajectory matching, atomic populations, DOS/PDOS, band structure |
+| 6 | CUBE analysis: check, subtract, planar, MO, ESP, work function |
 | 7 | Vibrational analysis (`t` built-in thermochemistry, `i` IR spectrum, `s` external Shermo) |
 
 Entries 5-7 do not require a loaded structure. Application-main `0` or `q` exits;
@@ -205,7 +216,7 @@ ordinary submenus use `0`/`back` to return. Ctrl+C cancels back to main or exits
 at main; EOF exits. Analysis summaries offer `d` for details. Where offered,
 `v` launches the viewer; the MO and ESP menus also offer `p` for PNG export.
 
-- In the generator, browse categories 100-600 or enter a full ID directly. Both
+- In the generator, browse categories 100-600 and 900 or enter a full ID directly. Both
   routes apply the same applicability rules; hidden values are retained.
 - Generator-main **`0` validates and writes directly**. **`w` reviews and writes
   only after explicit `y`/`yes` confirmation**. Category and CDD editor `0`/`back`
@@ -229,6 +240,9 @@ cp2kkit report water.out --strict -o quality.json
 cp2kkit plot opt.out --kind convergence -o convergence.png
 cp2kkit match-trajectory opt.out positions.xyz --strict
 cp2kkit populations water-pop.out --last --strict -o charges.json
+cp2kkit dos si2-1.dos h2o-k1-1.pdos --sigma 0.1 -o dos.csv
+cp2kkit band-structure si2.bs --fermi-source si2.out -o bands.csv
+cp2kkit work-function slab-v_hartree-1_0.cube --output-file slab.out --axis z -o wf.csv
 
 cp2kkit export-structure water.restart -o water.extxyz
 cp2kkit generate-input water.xyz -o water-opt.inp --periodic NONE \

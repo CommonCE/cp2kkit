@@ -74,7 +74,7 @@ class MenuRegistryTests(unittest.TestCase):
         self.assertEqual(len(BY_NUMBER), len(ENTRIES))
         self.assertEqual(len(BY_TOKEN), sum(1+len(e.aliases) for e in ENTRIES))
         self.assertEqual(MENU_LAYOUT_VERSION, 1)
-        self.assertEqual(set(CATEGORY_NAMES), {100, 200, 300, 400, 500, 600})
+        self.assertEqual(set(CATEGORY_NAMES), {100, 200, 300, 400, 500, 600, 900})
         for entry in ENTRIES:
             if entry.field:
                 self.assertIn(entry.field, FIELDS)
@@ -82,7 +82,7 @@ class MenuRegistryTests(unittest.TestCase):
                 self.assertIs(BY_TOKEN[str(token)], entry)
         self.assertEqual(BY_TOKEN['112'].field, 'dft_plus_u')
         self.assertEqual(BY_TOKEN['341'].field, 'added_mos')
-        for number in ('105', '124', '125', '132', '133', '700', '900', '1000', '305', '604'):
+        for number in ('105', '124', '125', '132', '133', '700', '800', '1000', '305', '604'):
             self.assertNotIn(number, BY_TOKEN)
 
     def test_direct_edit_does_not_open_category_and_parameter_number_is_literal(self):
@@ -113,7 +113,7 @@ class MenuRegistryTests(unittest.TestCase):
                 self.session(lines)
                 writer.assert_not_called()
                 self.assertFalse(self.output.exists())
-        log = self.session('700\n900\n1000\n-10\n')
+        log = self.session('700\n800\n1000\n-10\n')
         self.assertEqual(log.count('Invalid menu number'), 3)
         self.assertNotIn('=== 700.', log)
 

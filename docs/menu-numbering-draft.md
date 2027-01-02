@@ -2,17 +2,20 @@
 
 ## Status and scope
 
-**Software 0.6.1 retains menu layout v1 (categories 100–600) and implements
-bounded DFT/hybrid/ADMM/RI-HFX/GFN-xTB generation, Poisson selection (`214`),
-SCF numerical controls (`304`, `323`, `330`, `331`, `340`), independent WFN/MOTION
-restart controls (`520`–`524`), CUBE/CDD controls (`601`–`610`), atomic
-population print controls (`630`), and vibrational DX (`640`). Distant feature
-allocations in categories 700–1000 remain a draft, not a frozen registry or
-release claim.**
+**Software 0.6.2 retains menu layout v1 (categories 100–600 and 900) and
+implements bounded DFT/hybrid/ADMM/RI-HFX/GFN-xTB generation, centering (`213`),
+Poisson selection (`214`), SCF numerical controls (`304`, `323`, `330`, `331`,
+`340`), independent WFN/MOTION restart controls (`520`–`524`), CUBE/CDD and
+work-function prep (`601`–`612`), electronic-structure DOS/PDOS/band-path
+controls (`620`–`622`), atomic population print controls (`630`), vibrational DX
+(`640`), SCCS implicit solvation (`901`–`903`), Bengtsson surface dipole
+correction (`920`), and bounded GC-SCF (`921`). Distant feature allocations in
+categories 700, 800, and 1000 remain a draft, not a frozen registry or release
+claim.**
 
 Schema stays **0.1.0**. The authoritative implemented function registry is
 `src/cp2kkit/menu_registry.py`. Only implemented entries are registered and
-shown; categories 700–1000 and Planned entries below are unimplemented. This
+shown; categories 700, 800, and 1000 and Planned entries below are unimplemented. This
 document does not authorize execution or submission.
 
 This records the discussed design: a compact, Multiwfn-style common-settings
@@ -80,6 +83,13 @@ Implemented local operations:
   Mulliken, Lowdin, and Hirshfeld tables from CP2K `.out`/`.log` and LibVori
   `.voronoi` frame tables, with bounded summary, `d` full JSON, and exclusive
   `j` JSON / `c` CSV export.
+- **5 / 6 DOS / PDOS analysis (0.6.2):** read-only parser and Gaussian/
+  Lorentzian/Pseudo-Voigt broadening for CP2K `.pdos` (multi-file merge),
+  `&DOS` `.dos`/`&CURVE`, and `.bs` k-point eigenvalues, with exclusive CSV +
+  JSON export and optional Matplotlib PNG.
+- **5 / 7 Band structure analysis (0.6.2):** read-only CP2K `.bs` parser
+  reporting RKS/UKS VBM, CBM, direct/indirect gaps, and reciprocal k-path
+  distances with exclusive CSV/JSON export and optional Matplotlib PNG.
 - **6 / 1 Check scalar CUBE; 6 / 2 Subtract density CUBEs:** unchanged
   core processing, with an optional read-only `v` action on completion to open
   the CUBE (or new difference CUBE, and optional `--color-cube` in 6/1) in the
@@ -97,6 +107,11 @@ Implemented local operations:
   evaluates area-weighted Politzer–Murray surface descriptors on a matching
   electron-density isosurface, and offers `d` details, `v` viewer inspection,
   and `p` headless PNG export without double-flipping signs.
+- **6 / 6 Work function analysis (0.6.2):** streams a native CP2K `v_hartree`
+  CUBE for planar-averaged electron potential energy, pairs with `.out`/`.pdos`
+  or explicit Fermi energy, detects symmetric single-plateau or Bengtsson
+  dual-plateau dipole steps, rejects `physical-esp` CUBEs, and exports
+  exclusive CSV/JSON plus optional Matplotlib PNG.
 - **7 Vibrational analysis:** directly opens the [bounded frequency workflow](vibration-results-contract.md),
   with semantic ID `vibration` and no structure requirement. Actions: `d`
   details, `j`/`c` exclusive JSON/CSV export, `v` interactive `cp2kkit-viewer`
@@ -317,7 +332,7 @@ Owns system composition, spatial representation, data sources, and named regions
 | 210 | Cell definition/override | Existing orthorhombic-length override; general editor planned |
 | 211 | Periodicity | Existing |
 | 212 | Vacuum padding for automatic isolated boxes | Existing |
-| 213 | Translation/centering/placement policy | Planned explicit control; current automatic behavior is limited |
+| 213 | Translation/centering/placement policy | Implemented (0.6.2): `off` (default), `cp2k` (`&TOPOLOGY/&CENTER_COORDINATES T` + optional `[angstrom]` `CENTER_POINT`), or `slab-x`/`slab-y`/`slab-z` (`cp2kkit`-side normal-axis slab centering) |
 | 214 | Electrostatic boundary / Poisson scheme | Existing (`--poisson-solver`: auto or explicit `PERIODIC`/`ANALYTIC`/`MT`/`WAVELET`; validated against periodicity and cell shape) |
 | 220 | Global orbital basis | Existing; separate immutable basis-number namespace |
 | 221 | Element basis overrides | Existing |
@@ -432,10 +447,10 @@ not post-processing of existing results.
 | 609 | Virtual orbital CUBE count per spin | Implemented; nonnegative integer, default 1 |
 | 610 | Native Hartree potential CUBE | Implemented 0.4.1; target 2026.2 GPW Gamma; opposite physical ESP sign, no conversion |
 | 611 | Electric-field output | Planned |
-| 612 | Work-function calculation preparation | Planned |
-| 620 | DOS curve output (`&PRINT/&DOS`, `&CURVE`) | Planned |
-| 621 | PDOS output (`&PRINT/&DOS/&PDOS`, angular-momentum components) | Planned |
-| 622 | Band-path calculations (`&KPOINT_SET`) | Planned |
+| 612 | Work-function calculation preparation | Implemented (0.6.2): target `2026.2` validation toggle linking `V_HARTREE_CUBE ON` (including k-point slabs) with `PERIODIC XYZ`, `POISSON_SOLVER PERIODIC`, and orthogonal normal-axis checks |
+| 620 | DOS curve output (`&PRINT/&DOS`, `&CURVE`) | Implemented (0.6.2): target `2026.2` unified `&DOS` (`DELTA_E`, `NLUMO`, `NDIGITS`) and `&CURVE` (`ENERGY_UNIT`, `ENERGY_ZERO`, Gaussian/Lorentzian/Pseudo-Voigt broadening) |
+| 621 | PDOS output (`&PRINT/&DOS/&PDOS`, angular-momentum components) | Implemented (0.6.2): target `2026.2` `&DOS/&PDOS` (`COMPONENTS`) and `&LDOS` (`LIST`); k-point PDOS requires `--dos-curve` |
+| 622 | Band-path calculations (`&KPOINT_SET`) | Implemented (0.6.2): target `2026.2` `&BAND_STRUCTURE` (`&KPOINT_SET`, `NPOINTS`, `UNITS`, `ADDED_MOS`, `FILE_NAME`); requires periodic cell and diagonalization |
 | 630 | Atomic population-charge analysis settings | Implemented (0.6.1): DFT opt-in Mulliken, Lowdin, Hirshfeld (`SELF_CONSISTENT`/`SHAPE_FUNCTION`/`REFERENCE_CHARGE`), and target-`2026.2` LibVori Voronoi (`--libvori-available`) with explicit Hirshfeld-I and molecular RESP caveats; periodic REPEAT remains planned |
 | 631 | Localized orbitals / Wannier-related settings | Planned |
 | 640 | Vibrational finite-difference DX [bohr] | Implemented 0.4.3; select VIBRATIONAL_ANALYSIS at -1 first; auto = explicit 0.01 bohr; isolated PBE GPW RKS/UKS OT/STRICT (none/D3/D3(BJ) since 0.4.6) or periodic XYZ partial-Hessian with 420 fixed atoms and OT/diag/smearing since 0.4.7 |
@@ -559,24 +574,26 @@ path/bias-specific settings. Post-processing NEB outputs is outside this menu.
 
 ## 12. Category 900: environment, fields and embedding
 
-All entries are planned. Do not import another program's solvent/embedding
-capabilities by analogy; check actual CP2K implementation and supported targets.
+Entries `901`–`903`, `920`, and `921` are implemented in software **0.6.2** for
+target CP2K `2026.2`; remaining entries in this table stay planned. Do not
+import another program's solvent/embedding capabilities by analogy; check actual
+CP2K implementation and supported targets.
 
-| ID | Function |
-|---:|---|
-| 901 | Implicit-solvation model (`SCCS`: `ANDREUSSI` and 3D-periodic `SAA_ANDREUSSI`) |
-| 902 | Dielectric constant / solvent parameters (`RHO_MIN`, `RHO_MAX`, `R_SOLV`, `F0`) |
-| 903 | Cavity / non-electrostatic contributions |
-| 910 | External electric field |
-| 911 | Time-dependent external field |
-| 912 | External potential |
-| 920 | Surface-dipole and related corrections |
-| 921 | Additional charged/low-dimensional/electrochemical models (including explicit-constraint GC-SCF `&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`, without silently overriding solver/smearing/PBC/SCCS) |
-| 930 | QM/MM coupling scheme |
-| 931 | QM-region selection / boundary treatment |
-| 932 | QM/MM electrostatic coupling |
-| 940 | External point charges / electrostatic embedding |
-| 950 | Other embedding models |
+| ID | Function | Status / boundary |
+|---:|---|---|
+| 901 | Implicit-solvation model (`SCCS`: `ANDREUSSI` and 3D-periodic `SAA_ANDREUSSI`) | Implemented (0.6.2); target `2026.2`, `PERIODIC XYZ`, `POISSON_SOLVER PERIODIC` |
+| 902 | Dielectric constant / solvent parameters (`RHO_MIN`, `RHO_MAX`, `R_SOLV`, `F0`) | Implemented (0.6.2); requires `901` SCCS enabled |
+| 903 | Cavity / non-electrostatic contributions (`BETA`, `GAMMA`, `DERIVATIVE_METHOD`) | Implemented (0.6.2); requires `901` SCCS enabled |
+| 910 | External electric field | Planned |
+| 911 | Time-dependent external field | Planned |
+| 912 | External potential | Planned |
+| 920 | Surface-dipole and related corrections | Implemented (0.6.2): `SURFACE_DIPOLE_CORRECTION T`, `SURF_DIP_DIR`, `SURF_DIP_POS`, `SURF_DIP_SWITCH` (orthogonal `PERIODIC XYZ` slab) |
+| 921 | Grand-canonical SCF (`&SCF/&GCE` + `&PLANAR_COUNTER_CHARGE`) | Implemented (0.6.2): target `2026.2`, explicit `TARGET_WORKFUNCTION`, `MIXING`, `DIST_EDGE`, `GAU_C`; requires `PERIODIC XYZ`, `DIAGONALIZATION`, `FERMI_DIRAC`, `SAA_ANDREUSSI`, orthogonal cell, and no `SURFACE_DIPOLE_CORRECTION` |
+| 930 | QM/MM coupling scheme | Planned |
+| 931 | QM-region selection / boundary treatment | Planned |
+| 932 | QM/MM electrostatic coupling | Planned |
+| 940 | External point charges / electrostatic embedding | Planned |
+| 950 | Other embedding models | Planned |
 
 Basic PBC/cell/Poisson boundary choices stay in 200. Named regions can be reused
 from 240; QM/MM interpretation/coupling stays here rather than duplicating a region

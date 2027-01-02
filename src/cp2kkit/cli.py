@@ -381,6 +381,144 @@ def build_parser():
                      help="VORONOI_RADII convention (auto: VDW; UNITY/VDW/COVALENT)")
     gen.add_argument("--libvori-available", action="store_true",
                      help="Explicitly confirm target CP2K build includes LibVori (never probed)")
+    from .electronic_structure import (
+        BAND_UNITS,
+        DOS_BROADEN_TYPES,
+        DOS_CURVE_UNITS,
+        DOS_CURVE_ZEROS,
+        parse_band_kpoint_sets,
+    )
+    gen.add_argument("--dos", action="store_true", help="CP2K 2026.2: enable FORCE_EVAL/DFT/PRINT/DOS")
+    gen.add_argument("--dos-delta-e", type=float, help="DOS DELTA_E energy grid spacing [hartree]")
+    gen.add_argument("--dos-nlumo", type=int, help="DOS NLUMO unoccupied orbitals (-1=all, >=0)")
+    gen.add_argument("--dos-ndigits", type=int, help="DOS NDIGITS output precision (1..16)")
+    gen.add_argument("--dos-curve", action="store_true", help="CP2K 2026.2: enable broadened &DOS/&CURVE output")
+    gen.add_argument("--dos-curve-unit", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*DOS_CURVE_UNITS, None), metavar="{" + ",".join(DOS_CURVE_UNITS) + "}",
+                     help="DOS &CURVE ENERGY_UNIT (EV/HARTREE)")
+    gen.add_argument("--dos-curve-zero", type=str.upper, choices=DOS_CURVE_ZEROS,
+                     help="DOS &CURVE ENERGY_ZERO (AUTO/ABSOLUTE/FERMI/HOCO)")
+    gen.add_argument("--dos-broaden-type", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*DOS_BROADEN_TYPES, None), metavar="{" + ",".join(DOS_BROADEN_TYPES) + "}",
+                     help="DOS &CURVE broadening function (GAUSSIAN/LORENTZIAN/PSEUDO_VOIGT)")
+    gen.add_argument("--dos-broaden-width-ev", type=float, help="DOS &CURVE broadening FWHM [eV]")
+    gen.add_argument("--dos-voigt-mixing", type=float, help="DOS &CURVE Lorentzian fraction in [0, 1] (PSEUDO_VOIGT only)")
+    gen.add_argument("--pdos", action="store_true", help="CP2K 2026.2: enable kind-resolved &DOS/&PDOS (k-points require --dos-curve)")
+    gen.add_argument("--pdos-components", action="store_true", help="Print angular-momentum components (px/py/pz, d-2..d+2)")
+    gen.add_argument("--ldos-atoms", type=parse_fixed_atoms, default="off",
+                     help="Local DOS atom indices/ranges (1,3-5; off clears)")
+    gen.add_argument("--band-structure", action="store_true",
+                     help="CP2K 2026.2: enable &PRINT/&BAND_STRUCTURE (requires periodic cell, --scf diag, and --band-path)")
+    gen.add_argument("--band-path", "--band-kpoint-sets", dest="band_kpoint_sets",
+                     type=parse_band_kpoint_sets, default=(),
+                     help="High-symmetry k-path(s): LABEL:kx,ky,kz;... (use '|' between disconnected &KPOINT_SET blocks)")
+    gen.add_argument("--band-npoints", type=int, default=20, help="Interpolated k-points per band segment (>=1, default 20)")
+    gen.add_argument("--band-units", type=str.upper, choices=BAND_UNITS, default="B_VECTOR",
+                     help="Band special-point coordinate units (default B_VECTOR)")
+    gen.add_argument("--band-added-mos", type=int, default=0, help="BAND_STRUCTURE ADDED_MOS unoccupied bands (>=0)")
+    gen.add_argument("--band-file-name", help="BAND_STRUCTURE FILE_NAME basename (default <project>.bs)")
+    from .surface_settings import CENTER_MODES, DIPOLE_DIRECTIONS, WORK_FUNCTION_AXES
+    gen.add_argument("--center-coordinates", type=str.lower, choices=CENTER_MODES, default="off",
+                     help="Explicit centering policy (213): off, cp2k (&TOPOLOGY/&CENTER_COORDINATES), or slab-x/y/z")
+    gen.add_argument("--center-point", type=float, nargs=3, metavar=("X", "Y", "Z"),
+                     help="Explicit CENTER_POINT [angstrom] for --center-coordinates cp2k")
+    gen.add_argument("--surface-dipole-correction", action="store_true",
+                     help="CP2K 2026.2: enable Bengtsson SURFACE_DIPOLE_CORRECTION (920; requires PERIODIC XYZ + PERIODIC Poisson)")
+    gen.add_argument("--surf-dip-dir", type=str.upper, choices=DIPOLE_DIRECTIONS, default="Z",
+                     help="Surface dipole normal axis (X/Y/Z; default Z)")
+    gen.add_argument("--surf-dip-pos", type=float,
+                     help="Surface dipole plane position [angstrom] (-1.0 auto minimum density)")
+    gen.add_argument("--surf-dip-switch", action="store_true",
+                     help="Experimental SURF_DIP_SWITCH fallback during SCF")
+    gen.add_argument("--work-function", action="store_true",
+                     help="CP2K 2026.2 slab work-function prep (612): enables V_HARTREE_CUBE and validates slab orthogonality")
+    gen.add_argument("--work-function-axis", type=str.lower, choices=WORK_FUNCTION_AXES, default="z",
+                     help="Work-function slab normal axis (x/y/z; default z)")
+    from .electrochem_settings import PCC_PARALLEL_PLANES, SCCS_DERIVATIVE_METHODS, SCCS_METHODS
+    gen.add_argument("--sccs", action="store_true",
+                     help="CP2K 2026.2: enable &DFT/&SCCS implicit solvation (901)")
+    gen.add_argument("--sccs-method", type=str.upper, choices=SCCS_METHODS, default="ANDREUSSI",
+                     help="SCCS smoothing method (ANDREUSSI or 3D-periodic SAA_ANDREUSSI)")
+    gen.add_argument("--sccs-dielectric", type=float, default=78.36,
+                     help="SCCS RELATIVE_PERMITTIVITY (>=1.0; default 78.36 water)")
+    gen.add_argument("--sccs-rho-min", type=float, help="SCCS RHO_MIN smoothing lower density (auto 0.0001)")
+    gen.add_argument("--sccs-rho-max", type=float, help="SCCS RHO_MAX smoothing upper density (auto 0.0035)")
+    gen.add_argument("--sccs-r-solv", type=float, help="SAA_ANDREUSSI R_SOLV solvent radius [bohr] (auto 2.6)")
+    gen.add_argument("--sccs-f0", type=float, help="SAA_ANDREUSSI filled-fraction threshold F0 in (0, 1) (auto 0.65)")
+    gen.add_argument("--sccs-gamma", type=float, help="SCCS cavitation surface tension GAMMA [mN/m]")
+    gen.add_argument("--sccs-alpha", type=float, help="SCCS repulsion parameter ALPHA [mN/m]")
+    gen.add_argument("--sccs-beta", type=float, help="SCCS dispersion parameter BETA [GPa]")
+    gen.add_argument("--sccs-derivative-method", type=lambda v: None if v.lower() == "auto" else v.upper(),
+                     choices=(*SCCS_DERIVATIVE_METHODS, None), metavar="{" + ",".join(SCCS_DERIVATIVE_METHODS) + "}",
+                     help="SCCS real-space derivative method (FFT/CD3/CD5/CD7)")
+    gen.add_argument("--sccs-eps-sccs", type=float, help="SCCS polarization convergence tolerance EPS_SCCS")
+    gen.add_argument("--sccs-eps-scf", type=float, help="SCCS activation SCF threshold EPS_SCF")
+    gen.add_argument("--sccs-max-iter", type=int, help="SCCS maximum polarization iterations MAX_ITER")
+    gen.add_argument("--sccs-mixing", type=float, help="SCCS polarization mixing parameter in (0, 1]")
+    gen.add_argument("--gce", action="store_true",
+                     help="CP2K 2026.2: enable GC-SCF (&SCF/&GCE + &PLANAR_COUNTER_CHARGE; requires XYZ, diag, FERMI_DIRAC smearing)")
+    gen.add_argument("--gce-target-workfunction-ev", type=float,
+                     help="Explicit GC-SCF TARGET_WORKFUNCTION [eV] (required with --gce)")
+    gen.add_argument("--gce-mixing-coef", type=float, default=0.3,
+                     help="GC-SCF MIXING_COEF in (0, 1] (default 0.3)")
+    gen.add_argument("--pcc-parallel-plane", type=str.upper, choices=PCC_PARALLEL_PLANES, default="XY",
+                     help="PLANAR_COUNTER_CHARGE PARALLEL_PLANE (XY/YZ/XZ; default XY)")
+    gen.add_argument("--pcc-dist-edge-angstrom", type=float, default=1.0,
+                     help="PLANAR_COUNTER_CHARGE DIST_EDGE [angstrom] (default 1.0)")
+    gen.add_argument("--pcc-gau-c-angstrom", type=float, default=0.1,
+                     help="PLANAR_COUNTER_CHARGE GAU_C Gaussian spread [angstrom] (default 0.1)")
+
+    from .dos_results import DOS_ENERGY_ZEROS, DOS_LINESHAPES
+    dos_cmd = sub.add_parser("dos", help="Parse and broaden CP2K .pdos/.dos/.bs electronic DOS (optional PNG)")
+    dos_cmd.add_argument("paths", nargs="+", help="One or more CP2K .pdos, .dos, curve, or .bs files")
+    dos_cmd.add_argument("--lineshape", type=str.lower, choices=DOS_LINESHAPES, default="gaussian")
+    dos_cmd.add_argument("--fwhm-ev", type=float, default=0.1, help="Broadening FWHM [eV] (default 0.1)")
+    dos_cmd.add_argument("--voigt-mixing", type=float, default=0.5, help="Pseudo-Voigt Lorentzian fraction in [0, 1]")
+    dos_cmd.add_argument("--energy-zero", type=str.lower, choices=DOS_ENERGY_ZEROS, default="auto",
+                         help="Energy reference (auto/fermi/hoco/absolute)")
+    dos_cmd.add_argument("--e-min", type=float, help="Lower energy bound [eV]")
+    dos_cmd.add_argument("--e-max", type=float, help="Upper energy bound [eV]")
+    dos_cmd.add_argument("--points", type=int, default=1001, help="Grid points in [2, 50001] (default 1001)")
+    dos_cmd.add_argument("--occ-threshold", type=float, default=0.5, help="Occupied/unoccupied threshold (default 0.5)")
+    dos_cmd.add_argument("--fermi-energy", type=float, help="Explicit Fermi energy override [eV]")
+    dos_cmd.add_argument("--plot-png", action="store_true", help="Also render Matplotlib PNG (requires cp2kkit[plot])")
+    dos_cmd.add_argument("-o", "--output", help="Exclusive output path (.csv, .json, or .png); omitted prints JSON metadata to stdout")
+
+    from .band_results import BAND_ENERGY_ZEROS
+    bs_cmd = sub.add_parser("band-structure", help="Parse CP2K .bs band structure (VBM/CBM, direct/indirect gap, optional PNG)")
+    bs_cmd.add_argument("path", help="CP2K .bs band-structure file")
+    bs_cmd.add_argument("--structure", help="Optional structure file for true Cartesian reciprocal k-path distance [angstrom^-1]")
+    bs_cmd.add_argument("--frame", type=int, default=-1, help="Frame index for --structure (default -1)")
+    bs_cmd.add_argument("--occ-threshold", type=float, default=0.5, help="Occupied/unoccupied threshold (default 0.5)")
+    bs_cmd.add_argument("--energy-zero", type=str.lower, choices=BAND_ENERGY_ZEROS, default="auto",
+                        help="Energy reference (auto/vbm/fermi/absolute)")
+    bs_cmd.add_argument("--fermi-energy", type=float, help="Explicit Fermi energy [eV]")
+    bs_cmd.add_argument("--output-file", help="Optional CP2K .out/.pdos file to read E(Fermi)")
+    bs_cmd.add_argument("--segment", type=int, help="1-based output segment for --output-file")
+    bs_cmd.add_argument("--e-min", type=float, help="Plot lower y-axis bound [eV]")
+    bs_cmd.add_argument("--e-max", type=float, help="Plot upper y-axis bound [eV]")
+    bs_cmd.add_argument("--plot-png", action="store_true", help="Also render Matplotlib PNG (requires cp2kkit[plot])")
+    bs_cmd.add_argument("-o", "--output", help="Exclusive output path (.csv, .json, or .png); omitted prints JSON metadata to stdout")
+
+    from .workfunction import WF_CONVENTIONS
+    wf_cmd = sub.add_parser("work-function", help="Compute slab work function from CP2K v_hartree CUBE + Fermi energy")
+    wf_cmd.add_argument("path", help="CP2K v_hartree .cube file")
+    wf_cmd.add_argument("--axis", choices=("x", "y", "z"), default="z", help="Native CUBE grid axis normal to slab (default z)")
+    wf_cmd.add_argument("--potential-convention", choices=WF_CONVENTIONS, default="auto",
+                        help="Potential sign convention (auto/cp2k-v-hartree/electron-potential)")
+    wf_cmd.add_argument("--output-file", help="CP2K .out/.log or .pdos file providing Fermi energy (and optional slab dipole)")
+    wf_cmd.add_argument("--segment", type=int, help="1-based output segment for --output-file")
+    wf_cmd.add_argument("--fermi-energy", type=float, help="Explicit Fermi energy (alternative to --output-file)")
+    wf_cmd.add_argument("--fermi-unit", choices=("hartree", "eV"), default="hartree", help="Unit for --fermi-energy (default hartree)")
+    wf_cmd.add_argument("--vacuum-window", type=float, nargs=2, metavar=("LOW", "HIGH"),
+                        help="Explicit vacuum window [angstrom] along selected axis")
+    wf_cmd.add_argument("--dipole-correction", action=argparse.BooleanOptionalAction, default=None,
+                        help="Force or disable dual-plateau dipole-step splitting (default auto-detect)")
+    wf_cmd.add_argument("--slab-margin", type=float, default=2.5,
+                        help="Exclusion margin [angstrom] from slab atoms during automatic vacuum detection (default 2.5)")
+    _add_cube_options(wf_cmd)
+    wf_cmd.add_argument("--plot-png", action="store_true", help="Also render Matplotlib PNG (requires cp2kkit[plot])")
+    wf_cmd.add_argument("-o", "--output", help="Exclusive output path (.csv, .json, or .png); omitted prints JSON metadata to stdout")
     from .population_results import POPULATION_METHODS
     pop_cmd = sub.add_parser("populations", help="Parse CP2K Mulliken/Lowdin/Hirshfeld (.out) or LibVori (.voronoi) tables")
     pop_cmd.add_argument("path", help="CP2K .out/.log or LibVori .voronoi file")
@@ -768,6 +906,97 @@ def execute(args):
         for warning in data.get('warnings', ()):
             print(f'WARNING: {warning}', file=sys.stderr)
         return 0
+    if args.command == 'dos':
+        from .dos_results import analyze_dos, export_dos_spectrum
+        report = analyze_dos(
+            args.paths,
+            lineshape=args.lineshape,
+            fwhm_ev=args.fwhm_ev,
+            voigt_mixing=args.voigt_mixing,
+            energy_zero=args.energy_zero,
+            e_min_ev=args.e_min,
+            e_max_ev=args.e_max,
+            points=args.points,
+            occ_threshold=args.occ_threshold,
+            fermi_energy_ev=args.fermi_energy,
+        )
+        if args.output:
+            written = export_dos_spectrum(args.output, report, plot_png=args.plot_png)
+            print('Wrote ' + ', '.join(map(str, written)), file=sys.stderr)
+        else:
+            if args.plot_png:
+                raise KitError('--plot-png requires -o/--output PATH')
+            meta = {k: v for k, v in report.items() if k not in {'energy_ev', 'curves'}}
+            meta['curve_columns'] = list(report['curves'].keys())
+            emit(meta, None)
+        for warning in report.get('warnings', ()):
+            print(f'WARNING: {warning}', file=sys.stderr)
+        return 0
+    if args.command == 'band-structure':
+        from .band_results import export_band_structure, parse_band_structure
+        from .workfunction import extract_fermi
+        cell_angstrom = None
+        if args.structure:
+            st = read_structure(args.structure, args.frame)
+            if st.cell is None:
+                raise KitError(f'Structure {args.structure} has no cell vectors for reciprocal metric')
+            cell_angstrom = st.cell
+        if args.fermi_energy is not None and args.output_file is not None:
+            raise KitError('Specify either --fermi-energy or --output-file, not both')
+        fermi_ev = args.fermi_energy
+        fermi_src = None
+        if args.output_file is not None:
+            finfo = extract_fermi(args.output_file, segment=args.segment)
+            fermi_ev = finfo['fermi_ev']
+            fermi_src = finfo['source']
+        report = parse_band_structure(
+            args.path,
+            cell_angstrom=cell_angstrom,
+            occ_threshold=args.occ_threshold,
+            energy_zero=args.energy_zero,
+            fermi_energy_ev=fermi_ev,
+            fermi_source=fermi_src,
+        )
+        if args.output:
+            written = export_band_structure(
+                args.output, report, plot_png=args.plot_png, e_min_ev=args.e_min, e_max_ev=args.e_max
+            )
+            print('Wrote ' + ', '.join(map(str, written)), file=sys.stderr)
+        else:
+            if args.plot_png:
+                raise KitError('--plot-png requires -o/--output PATH')
+            meta = {k: v for k, v in report.items() if k != 'points'}
+            emit(meta, None)
+        for warning in report.get('warnings', ()):
+            print(f'WARNING: {warning}', file=sys.stderr)
+        return 0
+    if args.command == 'work-function':
+        from .workfunction import compute_work_function, export_work_function
+        options = CubeOptions(args.dialect, args.length_unit, args.scalar_type, args.scalar_unit)
+        report = compute_work_function(
+            args.path,
+            axis=args.axis,
+            cube_options=options,
+            potential_convention=args.potential_convention,
+            output_file=args.output_file,
+            segment=args.segment,
+            fermi_energy=args.fermi_energy,
+            fermi_unit=args.fermi_unit,
+            vacuum_window=tuple(args.vacuum_window) if args.vacuum_window is not None else None,
+            dipole_correction=args.dipole_correction,
+            slab_margin_angstrom=args.slab_margin,
+        )
+        if args.output:
+            written = export_work_function(args.output, report, plot_png=args.plot_png)
+            print('Wrote ' + ', '.join(map(str, written)), file=sys.stderr)
+        else:
+            if args.plot_png:
+                raise KitError('--plot-png requires -o/--output PATH')
+            meta = {k: v for k, v in report.items() if k != 'planes'}
+            emit(meta, None)
+        for warning in report.get('warnings', ()):
+            print(f'WARNING: {warning}', file=sys.stderr)
+        return 0
     if args.command == 'ir-spectrum':
         from .ir_spectrum import compute_ir_spectrum, export_ir_spectrum
         from .vibration_results import parse_vibration
@@ -886,6 +1115,7 @@ def execute(args):
         values["cell"] = tuple(args.cell) if args.cell is not None else None
         values["kpoints"] = tuple(args.kpoints)
         values["cube_stride"] = tuple(args.cube_stride) if args.cube_stride is not None else None
+        values["center_point"] = tuple(args.center_point) if args.center_point is not None else None
         if args.interactive:
             from .input_tui import run_interactive
             return run_interactive(args.path, args.frame, args.output, InputSettings(**values), plain=args.plain)

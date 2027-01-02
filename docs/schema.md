@@ -84,7 +84,40 @@ Long-form CSV (`populations --format csv`) uses fixed columns:
   `intensity_km_mol_per_cm_1`, `relative_intensity`). See
   [vibrational results and IR spectra](vibration-results-contract.md).
 
-## Generated input JSON: SCF, restart, Poisson, and population controls (software 0.6.0–0.6.1)
+## Electronic structure and work-function observations (software 0.6.2)
+
+- `operation: "dos_analysis"` uses schema `0.1.0` and records `source_mode`
+  (`"pdos_discrete"`, `"dos_raw"`, `"dos_curve"`, `"pdos_curve"`,
+  `"kpoint_eigenvalues_bs"`), `sources[]`, `spin_polarized`, `energy_unit`
+  (`"eV"`), `dos_unit`, optional `curve_units`, `energy_zero_requested`,
+  `energy_zero_resolved`, `energy_reference_ev`, `e_fermi_ev`, `e_hoco_ev`,
+  `gap_type`, `band_gap_ev`, `direct_gap_ev`, `vbm_ev`, `cbm_ev`, `broadening`
+  (`source`, `lineshape`, `fwhm_ev`, `voigt_mixing`), `range_ev`, `points`,
+  `kinds[]`, `warnings[]`, plus `curve_columns[]` and optional `csv_path`/
+  `png_path` on export (dense grids live in the exclusive CSV `energy_ev` plus
+  each curve column).
+- `operation: "band_structure"` uses schema `0.1.0` and records
+  `source`, `software`, `observed_energy_unit`, `energy_unit` (`"eV"`),
+  `k_distance_unit` (`"angstrom^-1"` or `"b_vector_fractional"`),
+  `k_distance_convention`, `spin_polarized`, `spins[]`, `occ_threshold`,
+  `energy_zero_requested`, `energy_zero_resolved`, `energy_reference_ev`,
+  `fermi_energy_ev`, `set_count`, `total_kpoints_per_spin`, `band_count`,
+  `gap_type` (`"direct"`, `"indirect"`, `"metallic"`, `"no_unoccupied_bands"`,
+  or `"unknown"`), `indirect_gap_ev`, `direct_gap_ev`, `vbm`, `cbm`,
+  `direct_gap`, `spin_summaries[]` (including `crossed_bands[]`), `sets[]`,
+  `ticks[]`, `warnings[]`, plus optional `csv_path`/`png_path` on export.
+- `operation: "work_function"` uses schema `0.1.0` and records
+  `potential_cube`, `fermi_provenance`, `potential_convention`,
+  `sign_convention` (`Phi = V_vac - E_F` on CP2K native electron potential
+  energy), `axis`, `mode` (`"single_plateau"` or
+  `"dipole_corrected_dual_plateau"`), `energy_unit` (`"eV"`),
+  `fermi_energy_hartree`, `fermi_energy_ev`, `vacuum_level_ev`,
+  `work_function_ev`, `vacuum_std_ev`, `vacuum_lower_ev`, `vacuum_upper_ev`,
+  `work_function_lower_ev`, `work_function_upper_ev`, `dipole_step_ev`,
+  `dipole_step_position_angstrom`, `planes[]`, `validation`, `warnings[]`, plus
+  optional `csv_path`/`png_path` on export.
+
+## Generated input JSON: SCF, restart, Poisson, population, electronic, and surface controls (software 0.6.0–0.6.2)
 
 Additive optional manifest keys under schema `0.1.0` (existing fields and
 defaults remain unchanged):
@@ -102,6 +135,18 @@ defaults remain unchanged):
 - `population_output` (`0.6.1`): resolved `enabled`, `mulliken`, `lowdin`,
   `hirshfeld` (`enabled`, `self_consistent`, `shape_function`,
   `reference_charge`), and `voronoi` (`enabled`, `radii`, `libvori_available`).
+- `electronic_structure_output` (`0.6.2`): resolved `dos` (`enabled`, `delta_e`,
+  `nlumo`, `ndigits`, `pdos_enabled`, `pdos_components`, `ldos_atoms`, `curve`)
+  and `band_structure` (`enabled`, `npoints`, `units`, `added_mos`, `file_name`,
+  `kpoint_sets`, `segment_count`).
+- `surface_controls` (`0.6.2`): resolved `centering` (`mode`, `emits_cp2k_section`,
+  `center_point_angstrom`, `shift_angstrom`), `surface_dipole` (`enabled`,
+  `direction`, `position_angstrom`, `switch`), and `work_function` (`enabled`,
+  `axis`, `links_v_hartree_cube`).
+- `electrochem_controls` (`0.6.2`): resolved `sccs` (`enabled`, `method`,
+  `dielectric_constant`, `rho_min`, `rho_max`, `r_solv_angstrom`, `f0`, `beta`,
+  `gamma`, `derivative_method`) and `gce` (`enabled`, `target_workfunction_ev`,
+  `mixing`, `counter_charge`).
 
 ## Generated vibrational inputs (software 0.4.3, extended in 0.4.7)
 

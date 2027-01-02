@@ -31,6 +31,27 @@ from .population import (
     POPULATION_FIELDS,
     VORONOI_RADII_CHOICES,
 )
+from .electronic_structure import (
+    BAND_UNITS,
+    DOS_BROADEN_TYPES,
+    DOS_CURVE_UNITS,
+    DOS_CURVE_ZEROS,
+    ELECTRONIC_STRUCTURE_FIELDS,
+    format_band_kpoint_sets,
+    parse_band_kpoint_sets,
+)
+from .surface_settings import (
+    CENTER_MODES,
+    DIPOLE_DIRECTIONS,
+    SURFACE_FIELDS,
+    WORK_FUNCTION_AXES,
+)
+from .electrochem_settings import (
+    ELECTROCHEM_FIELDS,
+    PCC_PARALLEL_PLANES,
+    SCCS_DERIVATIVE_METHODS,
+    SCCS_METHODS,
+)
 from .admm import ADMM_FIELDS, ADMM_FUNCTIONALS, ADMM_VARIANTS
 from .ri_hfx import RI_FIELDS, RI_FUNCTIONALS, RI_BASIS_SIZES, RI_METRICS
 from .auxiliary_basis import auxiliary_option, numbered_auxiliary_basis, parse_auxiliary_basis
@@ -113,7 +134,9 @@ GROUPS = (
               choices=POISSON_SOLVERS, optional=True),
         Field("cell", "Orthorhombic cell override A B C [angstrom] (auto: preserve source cell)",
               "float3", optional=True, positive=True),
-        Field("vacuum", "Automatic isolated box padding on each side [angstrom]", "float", positive=True))),
+        Field("vacuum", "Automatic isolated box padding on each side [angstrom]", "float", positive=True),
+        Field("center_coordinates", "Coordinate centering policy (off, cp2k, slab-x/y/z)", choices=CENTER_MODES),
+        Field("center_point", "CP2K CENTER_POINT X Y Z [angstrom] (auto: cell/2; cp2k mode only)", "float3", optional=True))),
     ("SCF, k-points and occupations", (
         Field("scf", "SCF (OT for gapped systems; check diag/smearing for metals)", choices=("ot", "diag")),
         Field("ot_algorithm", "OT ALGORITHM (auto: all AE IRAC, PP STRICT; always explicit)", choices=("IRAC", "STRICT"), optional=True),
@@ -171,6 +194,54 @@ GROUPS = (
         Field("voronoi", "LibVori Voronoi integration (writes *.voronoi; requires libvori_available)", "bool"),
         Field("voronoi_radii", "Voronoi RADII convention (auto: VDW)", choices=VORONOI_RADII_CHOICES, optional=True),
         Field("libvori_available", "Confirm target CP2K build has LibVori (never probed)", "bool"))),
+    ("Electronic structure (DOS/PDOS and band paths)", (
+        Field("dos", "Enable FORCE_EVAL/DFT/PRINT/DOS (CP2K 2026.2)", "bool"),
+        Field("dos_delta_e", "DOS DELTA_E grid spacing [hartree] (auto: 0.001)", "float", optional=True, positive=True),
+        Field("dos_nlumo", "DOS NLUMO unoccupied orbitals (-1=all, >=0; auto: 0)", "int", optional=True, minimum=-1),
+        Field("dos_ndigits", "DOS NDIGITS output precision (1..16; auto: 6)", "int", optional=True, minimum=1),
+        Field("dos_curve", "Enable broadened &CURVE output under &DOS", "bool"),
+        Field("dos_curve_unit", "DOS &CURVE ENERGY_UNIT (auto: EV)", choices=DOS_CURVE_UNITS, optional=True),
+        Field("dos_curve_zero", "DOS &CURVE ENERGY_ZERO (auto: AUTO)", choices=DOS_CURVE_ZEROS, optional=True),
+        Field("dos_broaden_type", "DOS &CURVE broadening lineshape (auto: GAUSSIAN)", choices=DOS_BROADEN_TYPES, optional=True),
+        Field("dos_broaden_width_ev", "DOS &CURVE broadening FWHM [eV] (auto: 0.1)", "float", optional=True, positive=True),
+        Field("dos_voigt_mixing", "DOS &CURVE Lorentzian fraction in [0, 1] (PSEUDO_VOIGT only)", "float", optional=True, minimum=0.0),
+        Field("pdos", "Enable kind-resolved &PDOS under &DOS", "bool"),
+        Field("pdos_components", "Print individual angular-momentum components (px/py/pz, d-2..d+2)", "bool"),
+        Field("ldos_atoms", "Local DOS atom indices/ranges (1,3-5; off clears)", "fixed_atoms"),
+        Field("band_structure", "Enable &BAND_STRUCTURE k-point paths (CP2K 2026.2, diag, periodic)", "bool"),
+        Field("band_kpoint_sets", "Band k-point path(s): LABEL:kx,ky,kz;... (| separates sets; off clears)", "band_path"),
+        Field("band_npoints", "Band NPOINTS per segment (>=1; default 20)", "int", minimum=1),
+        Field("band_units", "Band special-point coordinate units", choices=BAND_UNITS),
+        Field("band_added_mos", "Band ADDED_MOS unoccupied bands (>=0; default 0)", "int", minimum=0),
+        Field("band_file_name", "Band output FILE_NAME (auto: <project>.bs)", optional=True))),
+    ("Surface, solvation and electrochemistry", (
+        Field("work_function", "Work-function slab prep (enables V_HARTREE_CUBE + periodic slab checks)", "bool"),
+        Field("work_function_axis", "Work-function slab normal axis (x/y/z)", choices=WORK_FUNCTION_AXES),
+        Field("surface_dipole_correction", "Enable Bengtsson SURFACE_DIPOLE_CORRECTION (asymmetric slab)", "bool"),
+        Field("surf_dip_dir", "Surface dipole normal direction (X/Y/Z)", choices=DIPOLE_DIRECTIONS),
+        Field("surf_dip_pos", "Surface dipole plane position [angstrom] (auto: -1.0 min-density)", "float", optional=True),
+        Field("surf_dip_switch", "Experimental SURF_DIP_SWITCH convergence fallback", "bool"),
+        Field("sccs", "Enable SCCS implicit solvation (&DFT/&SCCS)", "bool"),
+        Field("sccs_method", "SCCS dielectric smoothing method (ANDREUSSI / SAA_ANDREUSSI)", choices=SCCS_METHODS),
+        Field("sccs_dielectric", "SCCS RELATIVE_PERMITTIVITY (>=1.0; default 78.36 water)", "float", minimum=1.0),
+        Field("sccs_rho_min", "SCCS RHO_MIN smoothing lower density (auto: 0.0001)", "float", optional=True, positive=True),
+        Field("sccs_rho_max", "SCCS RHO_MAX smoothing upper density (auto: 0.0035)", "float", optional=True, positive=True),
+        Field("sccs_r_solv", "SAA_ANDREUSSI solvent radius R_SOLV [bohr] (auto: 2.6)", "float", optional=True, positive=True),
+        Field("sccs_f0", "SAA_ANDREUSSI filled-fraction threshold F0 in (0, 1) (auto: 0.65)", "float", optional=True, positive=True),
+        Field("sccs_gamma", "SCCS surface tension GAMMA [mN/m] (auto: omitted/0)", "float", optional=True),
+        Field("sccs_alpha", "SCCS repulsion ALPHA [mN/m] (auto: omitted/0)", "float", optional=True),
+        Field("sccs_beta", "SCCS dispersion BETA [GPa] (auto: omitted/0)", "float", optional=True),
+        Field("sccs_derivative_method", "SCCS real-space derivative method (auto: FFT)", choices=SCCS_DERIVATIVE_METHODS, optional=True),
+        Field("sccs_eps_sccs", "SCCS polarization convergence EPS_SCCS (auto: 1e-6)", "float", optional=True, positive=True),
+        Field("sccs_eps_scf", "SCCS activation SCF threshold EPS_SCF (auto: 0.5)", "float", optional=True, positive=True),
+        Field("sccs_max_iter", "SCCS MAX_ITER (auto: 100)", "int", optional=True, minimum=1),
+        Field("sccs_mixing", "SCCS polarization MIXING in (0, 1]", "float", optional=True, positive=True),
+        Field("gce", "Enable GC-SCF (&SCF/&GCE + &PLANAR_COUNTER_CHARGE; requires diag + FERMI_DIRAC + XYZ)", "bool"),
+        Field("gce_target_workfunction_ev", "GC-SCF TARGET_WORKFUNCTION [eV] (required positive)", "float", optional=True, positive=True),
+        Field("gce_mixing_coef", "GC-SCF MIXING_COEF in (0, 1] (default 0.3)", "float", positive=True),
+        Field("pcc_parallel_plane", "PLANAR_COUNTER_CHARGE PARALLEL_PLANE (XY/YZ/XZ)", choices=PCC_PARALLEL_PLANES),
+        Field("pcc_dist_edge_angstrom", "PLANAR_COUNTER_CHARGE DIST_EDGE [angstrom] (default 1.0)", "float", positive=True),
+        Field("pcc_gau_c_angstrom", "PLANAR_COUNTER_CHARGE GAU_C width [angstrom] (default 0.1)", "float", positive=True))),
 )
 
 
@@ -196,6 +267,7 @@ def visible_fields(fields, values):
                 *MIXING_FIELDS, *SMEARING_EXTRA_FIELDS, *WFN_RESTART_ONLY_FIELDS,
                 'cutoff', 'rel_cutoff', 'electron_density', 'spin_density', 'cube_stride', 'density_difference',
                 *EXTRA_CUBE_FIELDS, *POPULATION_FIELDS,
+                *ELECTRONIC_STRUCTURE_FIELDS, *SURFACE_FIELDS, *ELECTROCHEM_FIELDS,
                 'kpoints', 'smearing', 'added_mos'}
     non_scf = values.get('method') == 'GFN0-xTB'
     return tuple(f for f in fields
@@ -333,6 +405,63 @@ def field_display(field, values):
                 v_detail += f" [{values['voronoi_radii']}]"
             enabled.append(v_detail)
         return ', '.join(enabled) if enabled else 'off'
+    if field.name == 'center_coordinates':
+        if value == 'cp2k' and values.get('center_point') is not None:
+            return f"cp2k (point={display(values['center_point'])} angstrom)"
+        return str(value)
+    if field.name == 'work_function':
+        return f"on (axis={values.get('work_function_axis', 'z')})" if value else 'off'
+    if field.name == 'dos':
+        if not (value or values.get('dos_curve')):
+            return 'off'
+        parts = ['DOS']
+        if values.get('dos_curve'):
+            parts.append(f"CURVE({values.get('dos_broaden_type') or 'GAUSSIAN'}, {values.get('dos_broaden_width_ev') or 0.1:g} eV)")
+        if values.get('dos_nlumo') is not None:
+            parts.append(f"NLUMO={values['dos_nlumo']}")
+        return '; '.join(parts)
+    if field.name == 'pdos':
+        parts = []
+        if value:
+            parts.append('PDOS' + (' (COMPONENTS)' if values.get('pdos_components') else ''))
+        if values.get('ldos_atoms', 'off') != 'off':
+            parts.append(f"LDOS({values['ldos_atoms']})")
+        return '; '.join(parts) if parts else 'off'
+    if field.name == 'band_structure':
+        if not value:
+            return 'off'
+        return f"on (sets={len(values.get('band_kpoint_sets', ()))}, npoints={values.get('band_npoints', 20)}, added_mos={values.get('band_added_mos', 0)})"
+    if field.name == 'sccs':
+        return f"on ({values.get('sccs_method', 'ANDREUSSI')}, eps={values.get('sccs_dielectric', 78.36):g})" if value else 'off'
+    if field.name == 'sccs_dielectric':
+        if not values.get('sccs'):
+            return 'inactive (enable 901 SCCS)'
+        parts = [f"eps={value:g}"]
+        if values.get('sccs_rho_min') is not None or values.get('sccs_rho_max') is not None:
+            parts.append(f"rho=[{values.get('sccs_rho_min') or 0.0001:g}, {values.get('sccs_rho_max') or 0.0035:g}]")
+        if values.get('sccs_method') == 'SAA_ANDREUSSI':
+            parts.append(f"R_SOLV={values.get('sccs_r_solv') or 2.6:g} bohr, F0={values.get('sccs_f0') or 0.65:g}")
+        return '; '.join(parts)
+    if field.name == 'sccs_gamma':
+        if not values.get('sccs'):
+            return 'inactive (enable 901 SCCS)'
+        parts = []
+        for lbl, key in (('GAMMA', 'sccs_gamma'), ('ALPHA', 'sccs_alpha'), ('BETA', 'sccs_beta')):
+            if values.get(key) is not None:
+                parts.append(f"{lbl}={values[key]:g}")
+        return '; '.join(parts) if parts else 'auto (0)'
+    if field.name == 'surface_dipole_correction':
+        if not value:
+            return 'off'
+        pos = values.get('surf_dip_pos')
+        return f"on (dir={values.get('surf_dip_dir', 'Z')}, pos={'auto(-1)' if pos is None else f'{pos:g} A'})"
+    if field.name == 'gce':
+        if not value:
+            return 'off'
+        twf = values.get('gce_target_workfunction_ev')
+        return f"on (TWF={twf} eV, plane={values.get('pcc_parallel_plane', 'XY')})"
+    if field.kind == 'band_path':
+        return format_band_kpoint_sets(value)
     return display(value)
 
 
@@ -354,6 +483,8 @@ def parse_value(field, raw):
         return numbered_auxiliary_basis(int(raw)) if raw.isdigit() else parse_auxiliary_basis(raw)
     if field.kind == 'fixed_atoms':
         return parse_fixed_atoms(raw)
+    if field.kind == 'band_path':
+        return parse_band_kpoint_sets(raw)
     if field.kind == 'paths':
         import json
         value = json.loads(raw)
@@ -433,6 +564,9 @@ def command_arguments(path, frame, output, settings):
         elif name == 'magnetism':
             if value is not None:
                 args.append(flag+'='+format_magnetism(value))
+        elif name == 'band_kpoint_sets':
+            if value:
+                args.append('--band-path='+format_band_kpoint_sets(value))
         elif type(value) is bool:
             default_value = getattr(InputSettings(), name)
             if default_value:
@@ -499,7 +633,8 @@ class Menu:
         extra = "; auto restores automatic/disabled optional values" if field.optional else ""
         current_text = (format_basis_overrides(current) if field.kind == 'basis_map' else
                         format_dft_plus_u(current) if field.kind == 'hubbard' else
-                        format_magnetism(current) if field.kind == 'magnetic' else display(current))
+                        format_magnetism(current) if field.kind == 'magnetic' else
+                        format_band_kpoint_sets(current) if field.kind == 'band_path' else display(current))
         while True:
             raw = self.ask(f"Current [{current_text}]; Enter keeps{extra}; back returns; cancel cancels; q exits: ")
             if not raw or raw.lower() == 'back':

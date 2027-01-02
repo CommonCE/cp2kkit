@@ -387,6 +387,123 @@ def edit_entry(menu, values, entry):
                 FIELDS['voronoi_radii'], values['voronoi_radii'], values)
         else:
             values.update(voronoi_radii=None)
+    elif entry.editor == 'centering':
+        menu.show('Coordinate centering (213): off preserves coordinates; cp2k emits &TOPOLOGY/&CENTER_COORDINATES T; '
+                  'slab-x/y/z centers a periodic slab along that normal axis in cp2kkit coordinates (incompatible with 602 CDD).')
+        values['center_coordinates'] = menu.edit(FIELDS['center_coordinates'], values['center_coordinates'], values)
+        if values['center_coordinates'] == 'cp2k':
+            values['center_point'] = menu.edit(FIELDS['center_point'], values['center_point'], values)
+        else:
+            values['center_point'] = None
+    elif entry.editor == 'work_function':
+        menu.show('Work-function slab preparation (612): enables V_HARTREE_CUBE ON and validates periodic slab orthogonality '
+                  'without silently switching SCF solver, smearing, or surface dipole correction.')
+        values['work_function'] = menu.edit(FIELDS['work_function'], values['work_function'], values)
+        if values['work_function']:
+            values['work_function_axis'] = menu.edit(FIELDS['work_function_axis'], values['work_function_axis'], values)
+        else:
+            values['work_function_axis'] = 'z'
+    elif entry.editor == 'dos':
+        menu.show('CP2K 2026.2 FORCE_EVAL/DFT/PRINT/DOS and broadened &CURVE controls.')
+        values['dos'] = menu.edit(FIELDS['dos'], values['dos'], values)
+        values['dos_curve'] = menu.edit(FIELDS['dos_curve'], values['dos_curve'], values)
+        if values['dos'] or values['dos_curve'] or values.get('pdos') or values.get('ldos_atoms', 'off') != 'off':
+            values['dos_delta_e'] = menu.edit(FIELDS['dos_delta_e'], values['dos_delta_e'], values)
+            values['dos_nlumo'] = menu.edit(FIELDS['dos_nlumo'], values['dos_nlumo'], values)
+            values['dos_ndigits'] = menu.edit(FIELDS['dos_ndigits'], values['dos_ndigits'], values)
+        else:
+            values.update(dos_delta_e=None, dos_nlumo=None, dos_ndigits=None)
+        if values['dos_curve']:
+            values['dos_curve_unit'] = menu.edit(FIELDS['dos_curve_unit'], values['dos_curve_unit'], values)
+            values['dos_curve_zero'] = menu.edit(FIELDS['dos_curve_zero'], values['dos_curve_zero'], values)
+            values['dos_broaden_type'] = menu.edit(FIELDS['dos_broaden_type'], values['dos_broaden_type'], values)
+            values['dos_broaden_width_ev'] = menu.edit(FIELDS['dos_broaden_width_ev'], values['dos_broaden_width_ev'], values)
+            if values.get('dos_broaden_type') == 'PSEUDO_VOIGT':
+                values['dos_voigt_mixing'] = menu.edit(FIELDS['dos_voigt_mixing'], values['dos_voigt_mixing'], values)
+            else:
+                values['dos_voigt_mixing'] = None
+        else:
+            values.update(dos_curve_unit=None, dos_curve_zero=None, dos_broaden_type=None,
+                          dos_broaden_width_ev=None, dos_voigt_mixing=None)
+    elif entry.editor == 'pdos':
+        menu.show('CP2K 2026.2 &PRINT/&DOS/&PDOS and optional &LDOS atom-subset controls '
+                  '(k-point PDOS requires --dos-curve / 620).')
+        values['pdos'] = menu.edit(FIELDS['pdos'], values['pdos'], values)
+        values['ldos_atoms'] = menu.edit(FIELDS['ldos_atoms'], values['ldos_atoms'], values)
+        if values['pdos'] or values['ldos_atoms'] != 'off':
+            values['pdos_components'] = menu.edit(FIELDS['pdos_components'], values['pdos_components'], values)
+        else:
+            values['pdos_components'] = False
+    elif entry.editor == 'band_structure':
+        menu.show('CP2K 2026.2 &PRINT/&BAND_STRUCTURE (&KPOINT_SET); requires periodic cell and --scf diag.')
+        values['band_structure'] = menu.edit(FIELDS['band_structure'], values['band_structure'], values)
+        if values['band_structure']:
+            values['band_kpoint_sets'] = menu.edit(FIELDS['band_kpoint_sets'], values['band_kpoint_sets'], values)
+            values['band_npoints'] = menu.edit(FIELDS['band_npoints'], values['band_npoints'], values)
+            values['band_units'] = menu.edit(FIELDS['band_units'], values['band_units'], values)
+            values['band_added_mos'] = menu.edit(FIELDS['band_added_mos'], values['band_added_mos'], values)
+            values['band_file_name'] = menu.edit(FIELDS['band_file_name'], values['band_file_name'], values)
+        else:
+            values.update(band_kpoint_sets=(), band_npoints=20, band_units='B_VECTOR',
+                          band_added_mos=0, band_file_name=None)
+    elif entry.editor == 'sccs':
+        menu.show('CP2K 2026.2 &DFT/&SCCS implicit solvation (ANDREUSSI / 3D-periodic SAA_ANDREUSSI).')
+        values['sccs'] = menu.edit(FIELDS['sccs'], values['sccs'], values)
+        if values['sccs']:
+            values['sccs_method'] = menu.edit(FIELDS['sccs_method'], values['sccs_method'], values)
+            values['sccs_dielectric'] = menu.edit(FIELDS['sccs_dielectric'], values['sccs_dielectric'], values)
+        else:
+            values.update(sccs_method='ANDREUSSI', sccs_dielectric=78.36, sccs_rho_min=None,
+                          sccs_rho_max=None, sccs_r_solv=None, sccs_f0=None, sccs_gamma=None,
+                          sccs_alpha=None, sccs_beta=None, sccs_derivative_method=None,
+                          sccs_eps_sccs=None, sccs_eps_scf=None, sccs_max_iter=None, sccs_mixing=None)
+    elif entry.editor == 'sccs_params':
+        menu.show('SCCS dielectric/smoothing/solver parameters (902); enable SCCS at 901 first.')
+        values['sccs_dielectric'] = menu.edit(FIELDS['sccs_dielectric'], values['sccs_dielectric'], values)
+        values['sccs_rho_min'] = menu.edit(FIELDS['sccs_rho_min'], values['sccs_rho_min'], values)
+        values['sccs_rho_max'] = menu.edit(FIELDS['sccs_rho_max'], values['sccs_rho_max'], values)
+        if (
+            values.get('sccs_method') == 'SAA_ANDREUSSI'
+            or values.get('sccs_r_solv') is not None
+            or values.get('sccs_f0') is not None
+        ):
+            values['sccs_r_solv'] = menu.edit(FIELDS['sccs_r_solv'], values['sccs_r_solv'], values)
+            values['sccs_f0'] = menu.edit(FIELDS['sccs_f0'], values['sccs_f0'], values)
+        values['sccs_derivative_method'] = menu.edit(FIELDS['sccs_derivative_method'], values['sccs_derivative_method'], values)
+        values['sccs_eps_sccs'] = menu.edit(FIELDS['sccs_eps_sccs'], values['sccs_eps_sccs'], values)
+        values['sccs_eps_scf'] = menu.edit(FIELDS['sccs_eps_scf'], values['sccs_eps_scf'], values)
+        values['sccs_max_iter'] = menu.edit(FIELDS['sccs_max_iter'], values['sccs_max_iter'], values)
+        values['sccs_mixing'] = menu.edit(FIELDS['sccs_mixing'], values['sccs_mixing'], values)
+    elif entry.editor == 'sccs_cavity':
+        menu.show('SCCS non-electrostatic cavity terms (903): GAMMA [mN/m], ALPHA [mN/m], BETA [GPa].')
+        values['sccs_gamma'] = menu.edit(FIELDS['sccs_gamma'], values['sccs_gamma'], values)
+        values['sccs_alpha'] = menu.edit(FIELDS['sccs_alpha'], values['sccs_alpha'], values)
+        values['sccs_beta'] = menu.edit(FIELDS['sccs_beta'], values['sccs_beta'], values)
+    elif entry.editor == 'surface_dipole':
+        menu.show('Bengtsson SURFACE_DIPOLE_CORRECTION (920): requires PERIODIC XYZ + POISSON_SOLVER PERIODIC '
+                  'and normal vector orthogonal to slab plane.')
+        values['surface_dipole_correction'] = menu.edit(FIELDS['surface_dipole_correction'], values['surface_dipole_correction'], values)
+        if values['surface_dipole_correction']:
+            values['surf_dip_dir'] = menu.edit(FIELDS['surf_dip_dir'], values['surf_dip_dir'], values)
+            values['surf_dip_pos'] = menu.edit(FIELDS['surf_dip_pos'], values['surf_dip_pos'], values)
+            values['surf_dip_switch'] = menu.edit(FIELDS['surf_dip_switch'], values['surf_dip_switch'], values)
+        else:
+            values.update(surf_dip_dir='Z', surf_dip_pos=None, surf_dip_switch=False)
+    elif entry.editor == 'gce':
+        menu.show('CP2K 2026.2 Grand-Canonical SCF (921: &SCF/&GCE + &PLANAR_COUNTER_CHARGE). '
+                  'Requires PERIODIC XYZ, POISSON_SOLVER PERIODIC, --scf diag, FERMI_DIRAC smearing, and positive ADDED_MOS. '
+                  'Solver, smearing, and SCCS are never changed silently.')
+        values['gce'] = menu.edit(FIELDS['gce'], values['gce'], values)
+        if values['gce']:
+            values['gce_target_workfunction_ev'] = menu.edit(
+                FIELDS['gce_target_workfunction_ev'], values['gce_target_workfunction_ev'], values)
+            values['gce_mixing_coef'] = menu.edit(FIELDS['gce_mixing_coef'], values['gce_mixing_coef'], values)
+            values['pcc_parallel_plane'] = menu.edit(FIELDS['pcc_parallel_plane'], values['pcc_parallel_plane'], values)
+            values['pcc_dist_edge_angstrom'] = menu.edit(FIELDS['pcc_dist_edge_angstrom'], values['pcc_dist_edge_angstrom'], values)
+            values['pcc_gau_c_angstrom'] = menu.edit(FIELDS['pcc_gau_c_angstrom'], values['pcc_gau_c_angstrom'], values)
+        else:
+            values.update(gce_target_workfunction_ev=None, gce_mixing_coef=0.3, pcc_parallel_plane='XY',
+                          pcc_dist_edge_angstrom=1.0, pcc_gau_c_angstrom=0.1)
     elif entry.editor == 'source':
         edit_source(menu, values, entry.field)
     elif entry.editor in {'custom_basis', 'custom_potential'}:

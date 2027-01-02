@@ -13,6 +13,7 @@ CATEGORY_NAMES = {
     400: 'Optimization and constraints',
     500: 'Output, restart and provenance',
     600: 'Properties and analysis inputs',
+    900: 'Environment, fields and embedding',
 }
 
 
@@ -50,6 +51,7 @@ ENTRIES = (
     MenuEntry(210, 'cell', 'Orthorhombic cell override [angstrom]'),
     MenuEntry(211, 'periodic', 'Periodicity', (-7,)),
     MenuEntry(212, 'vacuum', 'Isolated box padding [angstrom]'),
+    MenuEntry(213, 'center_coordinates', 'Coordinate centering policy', editor='centering'),
     MenuEntry(214, 'poisson_solver', 'Poisson solver'),
     MenuEntry(220, 'basis', 'Basis set', (2,)),
     MenuEntry(221, 'basis_overrides', 'Element basis overrides'),
@@ -98,8 +100,17 @@ ENTRIES = (
     MenuEntry(608, 'mo_nhomo', 'Occupied orbital CUBE count per spin'),
     MenuEntry(609, 'mo_nlumo', 'Virtual orbital CUBE count per spin'),
     MenuEntry(610, 'hartree_potential', 'Native Hartree potential CUBE'),
+    MenuEntry(612, 'work_function', 'Work-function slab preparation (V_HARTREE_CUBE)', editor='work_function'),
+    MenuEntry(620, 'dos', 'DOS output and broadened curve (&PRINT/&DOS, &CURVE)', editor='dos'),
+    MenuEntry(621, 'pdos', 'Projected DOS / LDOS (&DOS/&PDOS, &LDOS)', editor='pdos'),
+    MenuEntry(622, 'band_structure', 'Band-structure k-point paths (&BAND_STRUCTURE)', editor='band_structure'),
     MenuEntry(630, 'mulliken', 'Atomic population analysis (Mulliken/Lowdin/Hirshfeld/Voronoi)', editor='population'),
     MenuEntry(640, 'vibration_displacement_bohr', 'Vibrational finite-difference DX [bohr]'),
+    MenuEntry(901, 'sccs', 'SCCS implicit solvation model (ANDREUSSI / SAA_ANDREUSSI)', editor='sccs'),
+    MenuEntry(902, 'sccs_dielectric', 'SCCS dielectric and cavity smoothing parameters', editor='sccs_params'),
+    MenuEntry(903, 'sccs_gamma', 'SCCS cavity non-electrostatic terms (GAMMA/ALPHA/BETA)', editor='sccs_cavity'),
+    MenuEntry(920, 'surface_dipole_correction', 'Surface dipole correction (Bengtsson slab)', editor='surface_dipole'),
+    MenuEntry(921, 'gce', 'Grand-canonical SCF (&SCF/&GCE + &PLANAR_COUNTER_CHARGE)', editor='gce'),
 )
 BY_NUMBER = {entry.number: entry for entry in ENTRIES}
 BY_TOKEN = {str(number): entry for entry in ENTRIES for number in (entry.number, *entry.aliases)}

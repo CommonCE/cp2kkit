@@ -1,0 +1,164 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                               1
+ DBCSR| OMP: Current number of threads                                         2
+ DBCSR| OMP: Max number of threads                                             2
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM STARTED ON                               example-host
+ **    ****   ******    PROGRAM STARTED BY                                   example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STARTED IN /example/run
+
+ CP2K| version string:                                       CP2K version 2026.2
+ CP2K| source code revision number:                                  git:c92cc08
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-01-01 00:00:00
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Data directory path                       /example/cp2k/data
+ CP2K| Input file name                                                   gce.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name            /example/cp2k/data/BASIS_MO
+ GLOBAL| Potential file name            /example/cp2k/data/GTH_POTE
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                   slab_gce
+ GLOBAL| Run type                                                         ENERGY
+ GLOBAL| FFT library                                                       FFTW3
+ GLOBAL| Diagonalization library                                            ELPA
+ GLOBAL| Cholesky decomposition library                                ScaLAPACK
+ GLOBAL| DGEMM library                                                      BLAS
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| MPI I/O enabled                                                       T
+ GLOBAL| Total number of message passing processes                             1
+ GLOBAL| Number of distributed systems (nodes)                                 1
+ GLOBAL| Number of threads for this process                                    2
+ GLOBAL| This output is from process                                           0
+ GLOBAL| CPU model name                      Example CPU
+ GLOBAL| CPUID                                                              1002
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   1
+                             - Atoms:                                          2
+                             - Shell sets:                                     2
+                             - Shells:                                        10
+                             - Primitive Cartesian functions:                  8
+                             - Cartesian basis functions:                     28
+                             - Spherical basis functions:                     26
+
+  Maximum angular momentum of- Orbital basis functions:                        2
+                             - Local part of the GTH pseudopotential:          0
+                             - Non-local part of the GTH pseudopotential:      2
+
+
+ SCF PARAMETERS         Density guess:                                    ATOMIC
+                        --------------------------------------------------------
+                        max_scf:                                             120
+                        max_scf_history:                                       0
+                        max_diis:                                              4
+                        --------------------------------------------------------
+                        eps_scf:                                        1.00E-05
+                        eps_scf_history:                                0.00E+00
+                        eps_diis:                                       1.00E-01
+                        eps_eigval:                                     1.00E-05
+                        --------------------------------------------------------
+                        level_shift [a.u.]:                             0.000000
+                        added MOs                                         8    0
+                        --------------------------------------------------------
+                        Mixing method:                          NEW_PULAY_MIXING
+                                                charge density mixing in g-space
+                        --------------------------------------------------------
+                        Smear method:                                FERMI_DIRAC
+                        Electronic temperature [K]:                        500.0
+                        Electronic temperature [a.u.]:                  1.58E-03
+                        Accuracy threshold:                             1.00E-10
+                        --------------------------------------------------------
+                        Target workfunction [eV]:                            0.1
+                        Mixing coefficient:                                  0.3
+                        Grand canonical SCF is activated.
+                        --------------------------------------------------------
+                        No outer SCF
+
+ Extrapolation method: initial_guess
+
+ Number of electrons:                                                          6
+ Number of occupied orbitals:                                                  3
+ Number of molecular orbitals:                                                11
+
+ Number of orbital functions:                                                 26
+ Number of independent orbital functions:                                     26
+
+ ------------------------------------------------------------------------------
+                              GRAND-CANONICAL SCF
+                   Target work function (TWF):    4.000000 eV
+ ------------------------------------------------------------------------------
+
+
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 NoMix/Diag. 0.20E+00    0.0     0.43524758        -4.7892887748 -4.79E+00
+       GCE  WF         =     4.5 eV    WF-TWF          =    5.45E-01 eV
+            Charge     =   -0.000 e    GCE free energy =   -0.0000000000 a.u.
+    32 NPulay/Diag.0.20E+00    0.1     0.00002491        -4.5037373529  1.00E-04
+       GCE  WF         =     4.0 eV    WF-TWF          =    8.60E-06 eV
+            Charge     =   -0.000 e    GCE free energy =   -0.0000001832 a.u.
+    33 NPulay/Diag.0.20E+00    0.1     0.00000074        -4.5036904861  4.69E-05
+       GCE  WF         =     4.0 eV    WF-TWF          =    6.02E-06 eV
+            Charge     =   -0.000 e    GCE free energy =   -0.0000001901 a.u.
+
+  *** SCF run converged in    33 steps ***
+
+
+  Electronic density on regular grids:         -6.0000012928       -0.0000012928
+  Core density on regular grids:                5.9999999998       -0.0000000002
+  Total charge density on r-space grids:       -0.0000012930
+  Total charge density g-space grids:          -0.0000012930
+
+  Overlap energy of the core charge distribution:               0.00000000000204
+  Self energy of the core charge distribution:                -11.28379167095513
+  Core Hamiltonian energy:                                      1.72603298691430
+  Hartree energy:                                               6.51169327139717
+  Exchange-correlation energy:                                 -1.45746100908818
+  Electronic entropic energy:                                  -0.00000006127732
+  Fermi energy:                                                -0.00592337777508
+
+  SCCS| Hartree energy of solute and solvent [Hartree]          6.51152926782304
+  SCCS| Hartree energy of the solute only    [Hartree]          6.51169327139717
+  SCCS| Polarisation energy                  [Hartree]         -0.00016400357413
+  SCCS|                                      [kcal/mol]                   -0.103
+  SCCS| Cavitation energy                    [Hartree]          0.00000000000000
+  SCCS|                                      [kcal/mol]                    0.000
+  SCCS| Dispersion free energy               [Hartree]          0.00000000000000
+  SCCS|                                      [kcal/mol]                    0.000
+  SCCS| Repulsion free energy                [Hartree]          0.00000000000000
+  SCCS|                                      [kcal/mol]                    0.000
+  SCCS| Solvation free energy                [Hartree]         -0.00016400357413
+  SCCS|                                      [kcal/mol]                   -0.103
+
+  Total energy:                                                -4.50369048606059
+  Total energy (extrapolated to T->0):                         -4.50369045542193
+
+  GCE work function [eV]:                                       4.00000601840151
+  GCE WF-TWF [eV]:                                              6.0184015064E-06
+  GCE charge [e]:                                              -0.00000129298915
+  GCE free energy:                                             -0.00000517196436
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -4.503690486060586
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ The number of warnings for this run is : 0
+ 
+ -------------------------------------------------------------------------------
+  **** **** ******  **  PROGRAM ENDED AT                 2026-01-01 00:00:00.000
+ ***** ** ***  *** **   PROGRAM RAN ON                                   example-host
+ **    ****   ******    PROGRAM RAN BY                                       example-user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                   1000
+  **** **  *******  **  PROGRAM STOPPED IN /example/run

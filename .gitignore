@@ -13,6 +13,7 @@ dist/
 *.wfn
 *.cube
 !/tests/fixtures/cp2kkit-diff-angstrom.cube
+!/tests/fixtures/cp2k-2026.2-real/slab_wf_dip-v_hartree.cube
 *.chk
 WAVECAR
 CHGCAR

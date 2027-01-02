@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from ._agent_analysis import (
+    analyze_band_structure_tool,
+    analyze_dos_tool,
     assess_quality_tool,
     check_cube_tool,
     compute_thermochemistry_tool,
+    compute_work_function_tool,
     discover_tool,
     inspect_structure_tool,
     parse_output_tool,
@@ -18,6 +21,10 @@ from ._agent_common import (
     ERROR_CODES,
     MAX_AMBIGUOUS_CANDIDATES,
     MAX_AMBIGUOUS_VIBRATION_CANDIDATES,
+    MAX_BAND_KPOINTS,
+    MAX_BAND_SETS,
+    MAX_DOS_FILES,
+    MAX_DOS_SAMPLE_POINTS,
     MAX_EVIDENCE_LINES,
     MAX_INLINE_INPUT_TEXT_BYTES,
     MAX_POPULATION_ATOMS,
@@ -25,6 +32,7 @@ from ._agent_common import (
     MAX_SEGMENTS,
     MAX_VIBRATION_MODES,
     MAX_WARNINGS,
+    MAX_WORK_FUNCTION_PLANES,
     SAFE_CP2K_VERSION_RE,
     SAFE_PROJECT_RE,
     SAFE_RUN_TYPE_RE,
@@ -51,8 +59,12 @@ __all__ = [
     "FORBIDDEN_SETTINGS_FIELDS",
     "MAX_AMBIGUOUS_CANDIDATES",
     "MAX_AMBIGUOUS_VIBRATION_CANDIDATES",
+    "MAX_BAND_KPOINTS",
+    "MAX_BAND_SETS",
     "MAX_CUBE_BYTES",
     "MAX_CUBE_VALUES",
+    "MAX_DOS_FILES",
+    "MAX_DOS_SAMPLE_POINTS",
     "MAX_EVIDENCE_LINES",
     "MAX_INLINE_INPUT_TEXT_BYTES",
     "MAX_POPULATION_ATOMS",
@@ -60,6 +72,7 @@ __all__ = [
     "MAX_SEGMENTS",
     "MAX_VIBRATION_MODES",
     "MAX_WARNINGS",
+    "MAX_WORK_FUNCTION_PLANES",
     "SAFE_CP2K_VERSION_RE",
     "SAFE_PROJECT_RE",
     "SAFE_RUN_TYPE_RE",
@@ -85,6 +98,11 @@ def _current_budgets() -> AgentBudgets:
         max_ambiguous_vibration_candidates=MAX_AMBIGUOUS_VIBRATION_CANDIDATES,
         max_population_atoms=MAX_POPULATION_ATOMS,
         max_population_tables=MAX_POPULATION_TABLES,
+        max_dos_files=MAX_DOS_FILES,
+        max_dos_sample_points=MAX_DOS_SAMPLE_POINTS,
+        max_band_sets=MAX_BAND_SETS,
+        max_band_kpoints=MAX_BAND_KPOINTS,
+        max_work_function_planes=MAX_WORK_FUNCTION_PLANES,
         max_inline_input_text_bytes=MAX_INLINE_INPUT_TEXT_BYTES,
         max_warnings=MAX_WARNINGS,
         max_cube_bytes=MAX_CUBE_BYTES,
@@ -125,6 +143,12 @@ def execute_tool(
             return parse_populations_tool(workspace, arguments, budgets=budgets)
         if tool_name == "cp2kkit_compute_thermochemistry":
             return compute_thermochemistry_tool(workspace, arguments, budgets=budgets)
+        if tool_name == "cp2kkit_analyze_dos":
+            return analyze_dos_tool(workspace, arguments, budgets=budgets)
+        if tool_name == "cp2kkit_analyze_band_structure":
+            return analyze_band_structure_tool(workspace, arguments, budgets=budgets)
+        if tool_name == "cp2kkit_compute_work_function":
+            return compute_work_function_tool(workspace, arguments, budgets=budgets)
         if tool_name == "cp2kkit_preview_input":
             return preview_input_tool(workspace, arguments, data_root=data_root, budgets=budgets)
         if tool_name == "cp2kkit_publish_input":

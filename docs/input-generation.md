@@ -1,6 +1,6 @@
 # CP2K input generation
 
-This guide describes the generator in cp2kkit **0.6.1**. Older defaults and migration notes are in
+This guide describes the generator in cp2kkit **0.6.2**. Older defaults and migration notes are in
 [the changelog](../CHANGELOG.md). AE automatic setup is described in
 [the basis guide](basis-selection.md#all-electron-automatic-setup-027).
 The [registry-v1 basis guide](basis-selection.md) defines permanent numbering toward
@@ -159,6 +159,93 @@ Explicit CP2K caveats preserved in generator warnings and manifests:
 Read-only parsing of RKS/UKS Mulliken, Lowdin, Hirshfeld (`.out`/`.log`), and
 LibVori `.voronoi` tables is provided by `cp2kkit populations` (TUI **5 / 5**;
 see [population schema](schema.md#atomic-population-observations-software-061)).
+
+## Electronic-structure, surface, and electrochemistry controls (0.6.2)
+
+All default `0.6.1` outputs remain byte-identical when these opt-in controls
+are left off. Every CP2K `2026.2` section, periodicity, solver, smearing, and
+solvation prerequisite is checked explicitly; incompatible combinations fail
+rather than silently altering physical settings.
+
+### Electronic-structure inputs (`620`–`622`)
+
+Target CP2K `2026.2` GPW DFT only (rejected for legacy targets, GAPW, GFN-xTB,
+`VIBRATIONAL_ANALYSIS`, and `602` CDD):
+
+- **Unified `&PRINT/&DOS` (`620`):** `--dos` emits `&DOS ON` under
+  `FORCE_EVAL/DFT/PRINT` with optional `--dos-delta-e` (Hartree),
+  `--dos-nlumo`, `--dos-ndigits`, and `--dos-curve` (`&CURVE` with
+  `--dos-curve-unit EV|AU`, `--dos-curve-zero FERMI|NONE`,
+  `--dos-broaden-type GAUSSIAN|LORENTZIAN|PSEUDO_VOIGT`,
+  `--dos-broaden-width` [eV], and `--dos-voigt-mixing` for `PSEUDO_VOIGT`).
+- **Projected DOS (`621`):** `--pdos` emits `&PDOS` inside `&PRINT/&DOS`
+  (CP2K `2026.2` unified nesting) with optional `--pdos-components`
+  (`COMPONENTS T`) and `--ldos-atoms` (`&LDOS` 1-based atom list). With
+  k-points enabled, `--pdos` requires `--dos-curve` because CP2K `2026.2` does
+  not implement state-resolved k-point PDOS.
+- **Band-structure paths (`622`):** `--band-structure` emits
+  `&BAND_STRUCTURE` with explicit `--band-kpoint-sets` (segments separated by
+  `|`, points by `;`, e.g. `GAMMA:0,0,0;X:0.5,0,0.5`), `--band-npoints`,
+  `--band-units B_VECTOR|CARTESIAN`, `--band-added-mos`, and
+  `--band-file-name`. Requires periodic cell (`PERIODIC != NONE`) and
+  diagonalization (`--scf diag`); never switches from OT automatically.
+
+Read-only post-processing: `cp2kkit dos` (TUI **5 / 6**) and
+`cp2kkit band-structure` (TUI **5 / 7**).
+
+### Centering (`213`), surface dipole (`920`), and work function (`612`)
+
+- **Explicit centering (`213`):** `--center-mode off|cp2k|slab-x|slab-y|slab-z`
+  (default `off`). `cp2k` emits `&TOPOLOGY/&CENTER_COORDINATES T` with optional
+  `--center-point X Y Z` serialized as `CENTER_POINT [angstrom]`. `slab-x`/
+  `slab-y`/`slab-z` shifts coordinates on the `cp2kkit` side to center the slab
+  along the chosen normal axis without emitting `&CENTER_COORDINATES`
+  (requiring `PERIODIC XYZ` and an orthogonal normal axis). Rejected for `602`
+  CDD bundles.
+- **Bengtsson surface dipole correction (`920`):** `--surface-dipole-correction`
+  emits `SURFACE_DIPOLE_CORRECTION T` with `--surf-dip-dir X|Y|Z`, optional
+  `--surf-dip-pos` (angstrom, `SURF_DIP_POS`), and `--surf-dip-switch`
+  (`SURF_DIP_SWITCH T`). Requires `PERIODIC XYZ`, `POISSON_SOLVER PERIODIC`,
+  and an orthogonal normal axis.
+- **Work-function preparation (`612`):** `--work-function` is a target-`2026.2`
+  validation toggle that links `V_HARTREE_CUBE ON` (including k-point slabs)
+  and verifies `PERIODIC XYZ`, `POISSON_SOLVER PERIODIC`, and an orthogonal
+  normal axis without silently modifying SCF solver, smearing, or dipole
+  settings. Pair the resulting native `v_hartree` CUBE and `.out`/`.pdos`
+  Fermi level with `cp2kkit work-function` (TUI **6 / 6**).
+
+### Implicit solvation (`901`–`903`) and bounded GC-SCF (`921`)
+
+Target CP2K `2026.2` GPW DFT only (rejected for legacy targets, GAPW, GFN-xTB,
+`VIBRATIONAL_ANALYSIS`, and `602` CDD):
+
+- **SCCS (`901`–`903`):** `--sccs` enables `&SCCS ON` under `FORCE_EVAL/DFT`
+  with `--sccs-method ANDREUSSI|SAA_ANDREUSSI`, `--sccs-dielectric`
+  (`DIELECTRIC_CONSTANT`), `--sccs-rho-min`, `--sccs-rho-max`,
+  `--sccs-r-solv` (`R_SOLV`), `--sccs-f0` (`F0`), `--sccs-beta` (`BETA`),
+  `--sccs-gamma` (`GAMMA`), and `--sccs-derivative-method FFT|CD3|CD5|CD7`.
+  Requires `PERIODIC XYZ` and `POISSON_SOLVER PERIODIC`.
+- **Grand-canonical SCF (`921`):** `--gce` emits `&SCF/&GCE ON`
+  (`TARGET_WORKFUNCTION [eV]` via `--gce-target-workfunction`, optional
+  `--gce-mixing`) and `&DFT/&PLANAR_COUNTER_CHARGE` (explicitly emitting
+  required `DIST_EDGE [angstrom]` via `--pcc-dist-edge` and `GAU_C [angstrom]`
+  via `--pcc-gau-c`, plus optional `--pcc-dir X|Y|Z`). Enforces all CP2K
+  `2026.2` runtime gates explicitly: `PERIODIC XYZ`, `POISSON_SOLVER PERIODIC`,
+  orthogonal cell, `DIAGONALIZATION` (no OT), `SMEARING` with `FERMI_DIRAC`
+  specifically, `SCCS` with `SAA_ANDREUSSI`, `DIST_EDGE < L_normal / 2`, and
+  mutual exclusion with `SURFACE_DIPOLE_CORRECTION`.
+
+```bash
+cp2kkit generate-input si2.extxyz -o si2-eb.inp --scf diag --kpoints 2 2 2 \
+  --added-mos 6 --dos --dos-curve --pdos --band-structure \
+  --band-kpoint-sets "GAMMA:0,0,0;X:0.5,0,0.5;L:0.5,0.5,0.5"
+cp2kkit generate-input slab.extxyz -o slab-wf.inp --scf diag --smearing 300 \
+  --added-mos 6 --center-mode slab-z --surface-dipole-correction --work-function
+cp2kkit generate-input slab.extxyz -o slab-gce.inp --scf diag --smearing 500 \
+  --added-mos 8 --mixing-method NEW_PULAY_MIXING --mixing-alpha 0.2 \
+  --center-mode slab-z --sccs --sccs-method SAA_ANDREUSSI \
+  --gce --gce-target-workfunction 4.0 --pcc-dist-edge 2.0 --pcc-gau-c 0.5
+```
 
 ## Molecular vibrational inputs (0.4.3)
 

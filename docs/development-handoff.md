@@ -1,4 +1,4 @@
-# Development handoff: 0.6.1 and follow-up priorities
+# Development handoff: 0.6.2 and follow-up priorities
 
 Task keyword: **CP2KKIT-NEXT**.
 
@@ -17,48 +17,53 @@ validation records separate from current checks.
 3. Use [CHANGELOG.md](../CHANGELOG.md) and [history index](history/README.md)
    for closed milestones; historical test counts are not current totals.
 
-## Current handoff: 0.6.1
+## Current handoff: 0.6.2
 
-Software `0.6.1` completes the pre-wave `agent.py` split, SCF/restart controls,
-atomic population input/parsing, built-in pure-Python RRHO/quasi-harmonic
-thermochemistry and IR broadening/plotting, MCP tool contract `1.2.0` (9
-read-only tools by default + 1 opt-in `--allow-publish` tool), and anonymized
-real CP2K `2026.2` (`git:c92cc08`) fixtures closing the `CELL_OPT`, population,
-and IR intensity gaps.
+Software `0.6.2` delivers CP2K `2026.2` electronic-structure input generation
+and built-in post-processing (`electronic_structure.py`, `dos_results.py`,
+`band_results.py`; CLI `dos` and `band-structure`, TUI **5 / 6** and **5 / 7**),
+surface/work-function and electrochemistry workflows (`surface_settings.py`,
+`workfunction.py`, `electrochem_settings.py`; explicit centering `213`,
+Bengtsson surface dipole correction `920`, work-function prep `612`, built-in
+streaming `work-function`, TUI **6 / 6**, SCCS `901`–`903`, and bounded
+explicit-constraint GC-SCF `921`), MCP tool contract `1.3.0` (12 read-only
+tools by default + 1 opt-in `--allow-publish` tool), and eight anonymized real
+CP2K `2026.2` (`git:c92cc08`) fixtures covering `.dos`, `.pdos`, `.bs`,
+`v_hartree` CUBE with dipole step, SCCS, and GC-SCF.
 
 Invariants preserved: pure Python `>=3.10` stdlib core (`dependencies: []`),
 exchange schema `0.1.0`, CLI exit codes (`0/2/3/4/5/6/7`), TUI main-menu
-numbering (`1–7`), and byte-identical `0.6.0` default generated inputs.
+numbering (`1–7`), `.github/workflows/ci.yml` `contents: read`, and
+byte-identical `0.6.1` default generated inputs.
 
-### Recorded 0.6.1 checks (Linux)
+### Recorded 0.6.2 checks (Linux)
 
-- **Python 3.12.16 (Matplotlib + Rich, without `mcp`):** **931** unit tests run
-  (**926** passed, **5** optional `mcp` SDK skips, exit `0`), `compileall`
-  (temporary `PYTHONPYCACHEPREFIX`), `cp2kkit --version` (`cp2kkit 0.6.1`),
-  `cp2kkit-mcp --version` (`cp2kkit-mcp 0.6.1 (tool-contract 1.2.0)`),
+- **Python 3.12.16 (Matplotlib + Rich, without `mcp`):** **949** unit tests run
+  (**944** passed, **5** optional `mcp` SDK skips, exit `0`), `compileall`
+  (temporary `PYTHONPYCACHEPREFIX`), `cp2kkit --version` (`cp2kkit 0.6.2`),
+  `cp2kkit-mcp --version` (`cp2kkit-mcp 0.6.2 (tool-contract 1.3.0)`),
   `scripts/check_packaging.py --metadata-only --json`, `tests.test_project_text`,
-  full **53**-file Markdown link/anchor audit (**0** broken files/anchors), and
-  `git diff --check` passed.
-- **Python 3.14.10 (core-only, without Matplotlib/Rich/`mcp`):** **931** unit
-  tests run (**920** passed, **11** skipped: **6** optional Matplotlib + **5**
+  `tests.test_version`, `tests.test_packaging`, full **53**-file tracked Markdown
+  link/anchor audit (**0** broken files/anchors), and `git diff --check` passed.
+- **Python 3.14.10 (core-only, without Matplotlib/Rich/`mcp`):** **949** unit
+  tests run (**938** passed, **11** skipped: **6** optional Matplotlib + **5**
   optional `mcp`, exit `0`) and `compileall` passed.
 - **Offline packaging (`scripts/check_packaging.py --run-sdist-tests --json`,
-  Python 3.14.10):** passed (exit `0`). Built `cp2kkit-0.6.1.tar.gz` (**243**
-  members) and `cp2kkit-0.6.1-py3-none-any.whl` (**71** members), passed
+  Python 3.14.10):** passed (exit `0`). Built `cp2kkit-0.6.2.tar.gz` (**260**
+  members) and `cp2kkit-0.6.2-py3-none-any.whl` (**77** members), passed
   extracted-sdist `unittest`, and passed all **11** isolated clean-venv smoke
   checks (`pip`).
-- **Built-in vs. external Shermo 2.6.2 parity:** Direct numerical checks on
-  low-frequency modes (`[25, 65, 180] cm^-1`, 298.15 K, 1 atm, `sigma=2`) across
-  `truhlar` (unscaled/scaled, `-ilowfreq 1`) and `grimme` (unscaled/scaled,
-  `-ilowfreq 2`) matched every printed Shermo digit (`ZPE`, `dU`, `dH`, `dG`,
-  `S`, `CV`).
-- **Authorized disposable real-tool E2E checks (CP2K `2026.2` + Shermo `2.6.2`):**
-  Verified `NEW_PULAY_MIXING` + `MARZARI_VANDERBILT` + WFN restart continuation
-  (`Si2`), Mulliken/Lowdin/Self-Consistent Hirshfeld/LibVori Voronoi generation
-  and `populations --strict` parsing (`NH3`), linear `CO2` `GEO_OPT` -> `ENERGY`
-  -> `VIBRATIONAL_ANALYSIS` with IR (`ir-spectrum --plot-png` + built-in vs.
-  Shermo `Total G` agreement within `5e-8` Hartree), and live MCP `1.2.0`
-  dispatch/guard checks.
+- **Authorized disposable real-tool E2E checks (CP2K `2026.2`, `git:c92cc08`):**
+  Executed four `cp2kkit`-generated inputs in disposable temporary directories:
+  `si2_eb` (`&DOS`/`&PDOS`/`&CURVE` + `&BAND_STRUCTURE`, converged in 7 steps),
+  `h2o_sccs` (`CENTER_COORDINATES T` + `SCCS ANDREUSSI` + `&DOS`/`&PDOS`/`&CURVE`,
+  converged in 10 steps, 0 warnings), `slab_wf` asymmetric `Li2H2` slab (`slab-z`
+  + `SURFACE_DIPOLE_CORRECTION T` + `work_function`, converged in 43 steps, 0
+  warnings, Bengtsson step `+0.914 eV` vs. theoretical `4*pi*mu/A = 0.9156 eV`),
+  and `slab_gce` symmetric `Al2` slab (`slab-z` + `SAA_ANDREUSSI` +
+  `PLANAR_COUNTER_CHARGE` + `&SCF/&GCE` + `NEW_PULAY_MIXING` + `FERMI_DIRAC`,
+  converged in 33 steps, `WF = 4.000006 eV`). Anonymized fixtures were added to
+  `tests/fixtures/cp2k-2026.2-real/`.
 - **Not locally verified in this round:** Python `3.10`/`3.11`/`3.13`
   interpreters, `cp2kkit[mcp]` live SDK transport tests (5 skipped without
   `mcp` installed), Ruff/mypy, third-party MCP hosts, and PyPI publication.
@@ -67,22 +72,21 @@ numbering (`1–7`), and byte-identical `0.6.0` default generated inputs.
 
 See [active priorities](roadmap.md#active-priorities-and-post-054-planning):
 
-1. **`0.6.2` (next):** Electronic structure (`&PRINT/&DOS`, `&PDOS`,
-   `&KPOINT_SET`, built-in `.pdos`/`.bs` parsing and plotting) and
-   surface/electrochemistry (`213` centering, dipole correction, built-in
-   work-function workflow, optional SCCS / bounded GC-SCF).
-2. **`0.6.3`:** Reaction paths and transition states (CI-NEB / BAND & Dimer
-   inputs, linear/IDPP initial paths, BAND output analysis).
-3. **`0.6.4`:** Self-contained 3D CUBE analysis (periodic Bader, periodic
+1. **`0.6.3` (next):** Reaction paths and transition states (CI-NEB / BAND &
+   Dimer inputs, linear/IDPP initial paths, BAND output analysis).
+2. **`0.6.4`:** Self-contained 3D CUBE analysis (periodic Bader, periodic
    REPEAT, 2D/1D slices, extra CUBE channels) under optional `cp2kkit[science]`.
+3. **`0.7.x` (demand-driven):** TDDFT, MD, convergence protocols, specialized
+   tasks, and `AGENT-3` capability registries.
 
-## Previous 0.5.2–0.6.0 baselines
+## Previous 0.5.2–0.6.1 baselines
 
 Detailed release notes live in [CHANGELOG.md](../CHANGELOG.md). Summary of
 closed baselines:
 
 | Version | Milestone | Highlights and recorded verification |
 |---|---|---|
+| `0.6.1` | **SCF, populations & built-in thermo** | Split `agent.py` into internal modules; added SCF mixing/smearing/outer-SCF/restart controls (`scf_settings.py`, `restart_settings.py`), Mulliken/Lowdin/Hirshfeld/LibVori Voronoi inputs + `.out`/`.voronoi` parsing (`population.py`, `population_results.py`, `populations`), built-in RRHO/Grimme/Truhlar thermochemistry (`thermo_builtin.py`) and IR broadening (`ir_spectrum.py`, `ir-spectrum`), MCP `1.2.0`, and real CP2K `2026.2` `CELL_OPT`/population/IR fixtures. Verified on Python 3.12.16/3.14.10 (`931` tests), offline sdist/wheel build (`243`/`71` members), Shermo 2.6.2 parity, and real CP2K `2026.2` E2E checks. |
 | `0.6.0` | **ARC-3 + AGENT-2** | Decoupled `prepare_input`/`render_input`/`build_manifest`/`publish_input`, MCP `1.1.0` (preview + opt-in exclusive publish + `--cp2k-data-dir`), `--poisson-solver` (`214`) + cubic `WAVELET` checks, strict `.restart` `MULTIPLE_UNIT_CELL 1 1 1`. Verified on Python 3.12.16/3.14.10 (`903` tests), isolated `mcp 2.3.0`/`2.4.1`, offline sdist/wheel build, and real CP2K `2026.2` E2E checks. |
 | `0.5.5` | **PERF-1 + ROB-1** | Hardened CP2K `(6E13.5E3)` CUBE parsing, bounded streaming discovery/output parsing (`parse_output` 105 MiB -> 0.86 MiB peak), explicit unsupported-hard-link diagnostics, real-fixture matrix. Verified on Python 3.12.16/3.14.10 (`879` tests) and offline sdist/wheel build. |
 | `0.5.4` | **AGENT-1** | Optional read-only local stdio MCP adapter (`cp2kkit-mcp`, `1.0.0`) with Linux `dir_fd`/`O_NOFOLLOW` boundary and isolated worker. Verified on Python 3.12.16/3.14.10 (`868` tests), `mcp 2.3.0`/`2.4.1`, and offline sdist/wheel build. |

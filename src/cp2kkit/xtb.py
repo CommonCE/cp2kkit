@@ -117,6 +117,9 @@ def prepare_xtb(structure, settings, *, _portable_data_names: bool = False) -> X
     from .scf_settings import MIXING_FIELDS, SMEARING_EXTRA_FIELDS
     from .restart_settings import WFN_RESTART_ONLY_FIELDS, validate_motion_restart
     from .population import POPULATION_FIELDS
+    from .electronic_structure import ELECTRONIC_STRUCTURE_FIELDS
+    from .surface_settings import SURFACE_FIELDS
+    from .electrochem_settings import ELECTROCHEM_FIELDS
     defaults = InputSettings()
     conflicts = ('functional', 'dispersion', 'basis_overrides', 'basis_files', 'potential_files',
                  'custom_basis_file', 'custom_basis_name', 'custom_potential_file', 'custom_potential_name',
@@ -125,10 +128,11 @@ def prepare_xtb(structure, settings, *, _portable_data_names: bool = False) -> X
                  *MIXING_FIELDS, *SMEARING_EXTRA_FIELDS, *WFN_RESTART_ONLY_FIELDS,
                  'electron_density', 'spin_density', 'cube_stride', 'cutoff', 'rel_cutoff',
                  *EXTRA_CUBE_FIELDS, *POPULATION_FIELDS,
+                 *ELECTRONIC_STRUCTURE_FIELDS, *SURFACE_FIELDS, *ELECTROCHEM_FIELDS,
                  'hf_eps_schwarz', 'hf_memory', 'hf_cutoff_radius', 'pbeh_fraction',
                  'admm', 'admm_variant', 'admm_purification', 'aux_basis', 'aux_basis_files',
                  'ri_hfx', 'ri_basis_size', 'ri_eps_filter', 'ri_memory_cut', 'ri_metric', 'ri_cutoff_radius')
-    sequence_fields = {'basis_overrides', 'basis_files', 'potential_files', 'aux_basis_files', 'dft_plus_u'}
+    sequence_fields = {'basis_overrides', 'basis_files', 'potential_files', 'aux_basis_files', 'dft_plus_u', 'band_kpoint_sets'}
     active = [name for name in conflicts
               if (getattr(s, name) not in ((), []) if name in sequence_fields
                   else getattr(s, name) != getattr(defaults, name))]

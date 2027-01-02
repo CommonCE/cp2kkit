@@ -86,7 +86,7 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn('Enter for next', log)
         rows = re.findall(r'^\s+(-?\d+)\. (.*)', log, re.M)
         self.assertEqual({int(number) for number, _ in rows},
-                         {-10, 0, -7, -3, -1, 1, 2, 3, 4, 8, 100, 200, 300, 500, 600})
+                         {-10, 0, -7, -3, -1, 1, 2, 3, 4, 8, 100, 200, 300, 500, 600, 900})
         self.assertNotIn('101. Total charge', log)
         self.assertNotIn('602. Charge-density', log)
         self.assertEqual({f.name for _, f in NUMBERED_FIELDS},
@@ -97,6 +97,15 @@ class MenuTests(unittest.TestCase):
                              'smearing_method', 'smearing_sigma', 'wfn_restart_file',
                              'lowdin', 'hirshfeld', 'hirshfeld_self_consistent', 'hirshfeld_shape_function',
                              'hirshfeld_reference_charge', 'voronoi', 'voronoi_radii', 'libvori_available',
+                             'dos_delta_e', 'dos_nlumo', 'dos_ndigits', 'dos_curve', 'dos_curve_unit', 'dos_curve_zero',
+                             'dos_broaden_type', 'dos_broaden_width_ev', 'dos_voigt_mixing', 'pdos_components', 'ldos_atoms',
+                             'band_kpoint_sets', 'band_npoints', 'band_units', 'band_added_mos', 'band_file_name',
+                             'center_point', 'surf_dip_dir', 'surf_dip_pos', 'surf_dip_switch', 'work_function_axis',
+                             'sccs_method', 'sccs_rho_min', 'sccs_rho_max', 'sccs_r_solv', 'sccs_f0',
+                             'sccs_alpha', 'sccs_beta', 'sccs_derivative_method', 'sccs_eps_sccs', 'sccs_eps_scf',
+                             'sccs_max_iter', 'sccs_mixing',
+                             'gce_target_workfunction_ev', 'gce_mixing_coef', 'pcc_parallel_plane',
+                             'pcc_dist_edge_angstrom', 'pcc_gau_c_angstrom',
                              'fragment_a_indices',
                              'fragment_a_charge', 'fragment_a_multiplicity', 'fragment_b_charge', 'fragment_b_multiplicity'})
         self.assertIn('generator default', log)

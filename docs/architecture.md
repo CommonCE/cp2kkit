@@ -1,4 +1,4 @@
-# cp2kkit v0.6.1 architecture
+# cp2kkit v0.6.2 architecture
 
 ## Design principles
 
@@ -8,7 +8,7 @@ Later requirements add an [input-generation](input-generation.md) subset.
 The [numbering/allocation guide](menu-numbering-draft.md) records implemented
 menu layout v1 (introduced in 0.2.9, retained in 0.4.1) plus separately labeled provisional future features.
 The current registry contains only implemented entries; no placeholder categories.
-No submission system or deferred Bader/PDOS/NEB post-processing is introduced.
+No submission system or deferred Bader/REPEAT/NEB post-processing is introduced.
 
 1. **Read-only sources:** analysis never writes back to sources or runs CP2K.
    Only the explicit external thermochemistry operation invokes Shermo.
@@ -101,21 +101,36 @@ CLI operations remain non-interactive by default; missing viewer binaries raise
 `MissingDependency` (exit code 6). The viewer opens all inputs read-only and
 never parses CP2K `.out` files or runs calculations.
 
-## Optional local MCP adapter (0.5.4–0.6.1, tool contract 1.2.0)
+## Electronic structure, surface, and electrochemistry subdomains (0.6.2)
+
+`electronic_structure.py` (CP2K `2026.2` `&PRINT/&DOS` with `&CURVE`/`&PDOS`/
+`&LDOS`, plus `&BAND_STRUCTURE`/`&KPOINT_SET`), `surface_settings.py` (explicit
+`213` centering, `920` Bengtsson surface dipole correction, and `612`
+work-function prep), and `electrochem_settings.py` (`901`–`903` SCCS
+`ANDREUSSI`/`SAA_ANDREUSSI` and `921` explicit-constraint GC-SCF `&SCF/&GCE` +
+`&PLANAR_COUNTER_CHARGE`) isolate new input domains outside `inputgen.py` while
+keeping `0.6.1` default outputs byte-identical and rejecting missing CP2K
+prerequisites explicitly. Read-only pure-Python post-processing lives in
+`dos_results.py`, `band_results.py`, and `workfunction.py` (streaming
+`v_hartree` CUBE planar average + Fermi level + dual-plateau dipole step), all
+exporting exclusive CSV + schema `0.1.0` JSON and optional Matplotlib PNG.
+
+## Optional local MCP adapter (0.5.4–0.6.2, tool contract 1.3.0)
 
 `agent_workspace.py`, `agent.py` (thin facade over `_agent_common.py`,
 `_agent_schemas.py`, `_agent_analysis.py`, and `_agent_input.py`),
 `_agent_worker.py`, and `mcp_server.py` provide the optional local stdio MCP
-surface (`tool-contract 1.2.0`) without adding core dependencies or changing
+surface (`tool-contract 1.3.0`) without adding core dependencies or changing
 existing CLI/TUI/exchange contracts. Core modules (`io.py`, `discovery.py`,
 `parser.py`, `quality.py`, `structure.py`, `structure_formats.py`,
 `vibration_results.py`, `population_results.py`, `thermo_builtin.py`,
+`dos_results.py`, `band_results.py`, `workfunction.py`,
 `cube.py`, `inputgen.py`, `xtb.py`, `density_workflow.py`) never import Agent
 or MCP modules; shared text/stream helpers and the ARC-3 generator pipeline
 let the workspace boundary read verified bytes once via Linux `dir_fd` +
 `O_NOFOLLOW` into shared domain logic. `mcp_server.py` lazily imports `mcp`
 (`mcp>=2.3.0,<3`, exit `6` when absent), stays strictly read-only by default
-(**9** read-only tools; `--allow-publish` adds exclusive `cp2kkit_publish_input`),
+(**12** read-only tools; `--allow-publish` adds exclusive `cp2kkit_publish_input`),
 supports operator-pinned `--cp2k-data-dir` with host-path scrubbing, enforces
 fixed budgets, and runs each tool call in a single-flight reapable worker
 subprocess (`_agent_worker.py`). See [Agent MCP contract](agent-mcp-contract.md).
@@ -166,14 +181,20 @@ cli.py
  |-- thermo_builtin.py ----- thermochemistry.py / vibration_results.py / constraints.py / parser.py / quality.py / structure.py
  |   Pure-stdlib RRHO and quasi-harmonic (Grimme / Truhlar) thermochemistry (ideal-gas and vibrational-only; default CLI backend).
  |-- population_results.py - parser.py (helpers) / models.py / io.py (read-only Mulliken/Lowdin/Hirshfeld .out and LibVori .voronoi parser)
+ |-- dos_results.py -------- parser.py / cube.py / models.py / io.py / optional matplotlib (read-only .pdos/.dos/.bs DOS broadening, CSV/JSON/PNG)
+ |-- band_results.py ------- parser.py / structure.py / cube.py / models.py / io.py / optional matplotlib (read-only .bs band structure & VBM/CBM/gap, CSV/JSON/PNG)
+ |-- workfunction.py ------- cube.py / parser.py / models.py / io.py / optional matplotlib (streaming v_hartree planar average, Fermi level, dipole step, CSV/JSON/PNG)
  |-- structure_formats.py (strict GJF/CIF/POSCAR; lazy dispatch from structure.py)
  |-- input_tui.py -- input_editor.py / inputgen.py / structure.py (TTY navigation/fields)
  |-- input_editor.py -- menu_registry.py (category/direct routing, aliases, drafts; same generator/writer)
  |-- presentation.py (scrolling text, optional Rich; no batch rendering)
- |-- inputgen.py --- structure.py / spin_settings.py / method_profiles.py / scf_settings.py / restart_settings.py / population.py / models.py / io.py
+ |-- inputgen.py --- structure.py / spin_settings.py / method_profiles.py / scf_settings.py / restart_settings.py / population.py / electronic_structure.py / surface_settings.py / electrochem_settings.py / models.py / io.py
  |   |-- scf_settings.py (EPS_DEFAULT, OUTER_SCF toggle, density mixing, and FERMI_DIRAC/GAUSSIAN/METHFESSEL_PAXTON/MARZARI_VANDERBILT smearing)
  |   |-- restart_settings.py (independent WFN/MOTION restart write switches, backup counts, and SCF_GUESS/WFN_RESTART_FILE_NAME controls)
  |   |-- population.py (opt-in Mulliken/Lowdin/Hirshfeld/LibVori Voronoi print controls with explicit Hirshfeld-I and RESP caveats)
+ |   |-- electronic_structure.py (CP2K 2026.2 &PRINT/&DOS [&CURVE/&PDOS/&LDOS] and &BAND_STRUCTURE [&KPOINT_SET])
+ |   |-- surface_settings.py (213 centering, 920 Bengtsson surface dipole correction, 612 work-function prep)
+ |   |-- electrochem_settings.py (901-903 SCCS ANDREUSSI/SAA_ANDREUSSI and 921 explicit-constraint GC-SCF &GCE + &PLANAR_COUNTER_CHARGE)
  |   `-- vibration.py -- functional_registry.py / basis_registry.py / structure.py / errors.py
  |       Molecular and periodic partial-Hessian finite-difference task validation, presets and rendering; no execution.
  |-- xtb.py -- xtb_versions.py (GFN model/backend/count/data policy; tagged-version syntax and sources)
@@ -206,7 +227,7 @@ mcp_server.py (optional cp2kkit-mcp entry; lazy mcp SDK, framed stdio, worker li
  |-- agent.py ------------ _agent_common.py / _agent_schemas.py / _agent_analysis.py / _agent_input.py (SDK-free facade & dispatch)
  |   |-- _agent_common.py  (constants, budgets, envelopes, argument/redaction helpers)
  |   |-- _agent_schemas.py (declarative JSON schemas, settings allowlists, ToolSpec registry)
- |   |-- _agent_analysis.py -- agent_workspace.py / discovery.py / parser.py / quality.py / structure.py / vibration_results.py / cube.py / population_results.py / thermo_builtin.py
+ |   |-- _agent_analysis.py -- agent_workspace.py / discovery.py / parser.py / quality.py / structure.py / vibration_results.py / cube.py / population_results.py / thermo_builtin.py / dos_results.py / band_results.py / workfunction.py
  |   `-- _agent_input.py ----- agent_workspace.py / inputgen.py / density_workflow.py / structure.py
  `-- _agent_worker.py ---- agent.py / agent_workspace.py (internal one-shot pass_fds worker)
 

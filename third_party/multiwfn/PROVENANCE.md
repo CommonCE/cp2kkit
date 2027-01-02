@@ -10,6 +10,42 @@ non-distributed private locators, not public paths or downloadable datasets.
 Version/revision/file/hash evidence remains intact; original private mappings and
 execution diagnostics are not published. Their omission does not establish success.
 
+## Electronic structure, surface, and electrochemistry (0.6.2)
+
+- Local: `electronic_structure.py`, `dos_results.py`, `band_results.py`,
+  `surface_settings.py`, `workfunction.py`, `electrochem_settings.py`,
+  `cube_output.py`, `inputgen.py`, `menu_registry.py`, CLI/TUI/MCP `1.3.0`,
+  `tests/test_electronic_structure.py`, and `tests/test_surface_electrochem.py`.
+  No upstream Fortran source or numerical payload is bundled.
+- Workflow planning referenced user-provided Multiwfn `2026.12.24`
+  `cp2kmate.f90` (SHA-256
+  `5eb21d5d5519cc8c6fbd647825cda3cd211b8c5de3159108b84b6a779d5ea047`), while all
+  emitted keywords, section nesting, units, and runtime prerequisites were
+  verified directly against CP2K `v2026.2` (`git:c92cc08`) source files under
+  `CP2K_SOURCE_ROOT/src/`:
+  - `input_cp2k_print_dft.F`, `qs_scf_post_gpw.F`, `qs_dos_utils.F`,
+    `qs_pdos.F`, `qs_band_structure.F`: unified `FORCE_EVAL/DFT/PRINT/DOS`
+    section (`&CURVE`/`&PDOS`/`&LDOS`), k-point state-resolved PDOS limitation
+    requiring `&CURVE`, `&BAND_STRUCTURE`/`&KPOINT_SET` format, and
+    `V_HARTREE_CUBE` k-point availability.
+  - `input_cp2k_subsys.F`, `topology_coordinate_util.F`, `input_cp2k_dft.F`,
+    `surface_dipole.F`: `&TOPOLOGY/&CENTER_COORDINATES` (`CENTER_POINT`
+    defaulting to bohr unless `[angstrom]` is specified explicitly),
+    `SURFACE_DIPOLE_CORRECTION` / `SURF_DIP_DIR` / `SURF_DIP_POS` /
+    `SURF_DIP_SWITCH` Bengtsson dipole step, and `PLANAR_COUNTER_CHARGE`
+    required `DIST_EDGE`/`GAU_C` parameters.
+  - `qs_sccs.F`, `input_cp2k_scf.F`, `qs_environment.F`, `gce_methods.F`:
+    `&SCCS` (`ANDREUSSI`, `SAA_ANDREUSSI`) and `&SCF/&GCE` runtime gates
+    (`PERIODIC XYZ`, standard `DIAGONALIZATION`, and `SMEARING` with
+    `METHOD FERMI_DIRAC` specifically).
+- Authorized disposable local CP2K `2026.2` (`git:c92cc08`) runs verified
+  input acceptance and produced anonymized format fixtures in
+  `tests/fixtures/cp2k-2026.2-real/` (`si2_eb.bs`, `si2_eb-1.dos`,
+  `h2o_sccs-k1-1.pdos`, `h2o_sccs-k2-1.pdos`, `h2o_sccs.out`,
+  `slab_wf_dip-v_hartree.cube`, `slab_wf_dip.out`, `slab_gce.out`).
+  These checks establish format and input-acceptance evidence for the recorded
+  CP2K build only, not general scientific certification.
+
 ## Molecular vibrational inputs (0.4.3)
 
 - Local: `vibration.py`, InputSettings/inputgen, CLI/TUI/shared registry 640,

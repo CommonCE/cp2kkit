@@ -71,6 +71,31 @@ from .population import (
     resolve_population_config,
     validate_population_raw,
 )
+from .electronic_structure import (
+    ElectronicStructureConfig,
+    electronic_structure_manifest_section,
+    parse_band_kpoint_sets,
+    render_electronic_structure_lines,
+    resolve_electronic_structure_config,
+    validate_electronic_structure_raw,
+)
+from .surface_settings import (
+    SurfaceConfig,
+    apply_slab_centering,
+    render_dft_dipole_lines,
+    render_topology_center_lines,
+    resolve_surface_config,
+    surface_manifest_section,
+    validate_surface_raw,
+)
+from .electrochem_settings import (
+    ElectrochemConfig,
+    electrochem_manifest_section,
+    render_dft_sccs_pcc_lines,
+    render_scf_gce_lines,
+    resolve_electrochem_config,
+    validate_electrochem_raw,
+)
 from . import vibration
 
 MULTIWFN_CITATIONS = (
@@ -212,6 +237,57 @@ class InputSettings:
     voronoi: bool = False  # FORCE_EVAL/DFT/PRINT/VORONOI (requires libvori_available)
     voronoi_radii: str | None = None  # auto: VDW; or UNITY/COVALENT
     libvori_available: bool = False  # User build assertion for LibVori, never probed.
+    # Electronic structure (0.6.2; menus 620-622)
+    dos: bool = False  # FORCE_EVAL/DFT/PRINT/DOS
+    dos_delta_e: float | None = None  # DELTA_E [hartree]
+    dos_nlumo: int | None = None  # NLUMO (-1=all, >=0)
+    dos_ndigits: int | None = None  # NDIGITS
+    dos_curve: bool = False  # FORCE_EVAL/DFT/PRINT/DOS/CURVE
+    dos_curve_unit: str | None = None  # EV | HARTREE
+    dos_curve_zero: str | None = None  # AUTO | ABSOLUTE | FERMI | HOCO
+    dos_broaden_type: str | None = None  # GAUSSIAN | LORENTZIAN | PSEUDO_VOIGT
+    dos_broaden_width_ev: float | None = None  # WIDTH [eV]
+    dos_voigt_mixing: float | None = None  # VOIGT_MIXING in [0, 1]
+    pdos: bool = False  # FORCE_EVAL/DFT/PRINT/DOS/PDOS
+    pdos_components: bool = False  # COMPONENTS T
+    ldos_atoms: str = 'off'  # 1-based atom indices/ranges for DOS/LDOS
+    band_structure: bool = False  # FORCE_EVAL/DFT/PRINT/BAND_STRUCTURE
+    band_kpoint_sets: tuple[tuple[tuple[str, float, float, float], ...], ...] = ()
+    band_npoints: int = 20  # NPOINTS per k-path segment
+    band_units: str = 'B_VECTOR'  # B_VECTOR | CART_ANGSTROM | CART_BOHR
+    band_added_mos: int = 0  # BAND_STRUCTURE/ADDED_MOS
+    band_file_name: str | None = None  # BAND_STRUCTURE/FILE_NAME
+    # Surface centering, dipole correction, and work function prep (0.6.2; menus 213, 612, 920)
+    center_coordinates: str = 'off'  # off | cp2k | slab-x | slab-y | slab-z
+    center_point: tuple[float, float, float] | None = None  # angstrom (center_coordinates='cp2k')
+    surface_dipole_correction: bool = False  # SURFACE_DIPOLE_CORRECTION T
+    surf_dip_dir: str = 'Z'  # X | Y | Z
+    surf_dip_pos: float | None = None  # angstrom (-1.0 auto min-density)
+    surf_dip_switch: bool = False  # SURF_DIP_SWITCH T
+    work_function: bool = False  # 612: slab work-function prep (enables V_HARTREE_CUBE + checks)
+    work_function_axis: str = 'z'  # x | y | z
+    # SCCS implicit solvation and GC-SCF (0.6.2; menus 901-903, 921)
+    sccs: bool = False  # FORCE_EVAL/DFT/SCCS
+    sccs_method: str = 'ANDREUSSI'  # ANDREUSSI | SAA_ANDREUSSI
+    sccs_dielectric: float = 78.36  # RELATIVE_PERMITTIVITY
+    sccs_rho_min: float | None = None  # RHO_MIN
+    sccs_rho_max: float | None = None  # RHO_MAX
+    sccs_r_solv: float | None = None  # SAA_ANDREUSSI/R_SOLV [bohr]
+    sccs_f0: float | None = None  # SAA_ANDREUSSI/F0
+    sccs_gamma: float | None = None  # GAMMA [mN/m]
+    sccs_alpha: float | None = None  # ALPHA [mN/m]
+    sccs_beta: float | None = None  # BETA [GPa]
+    sccs_derivative_method: str | None = None  # FFT | CD3 | CD5 | CD7
+    sccs_eps_sccs: float | None = None  # EPS_SCCS
+    sccs_eps_scf: float | None = None  # SCCS/EPS_SCF
+    sccs_max_iter: int | None = None  # SCCS/MAX_ITER
+    sccs_mixing: float | None = None  # SCCS/MIXING
+    gce: bool = False  # FORCE_EVAL/DFT/SCF/GCE + PLANAR_COUNTER_CHARGE
+    gce_target_workfunction_ev: float | None = None  # TARGET_WORKFUNCTION [eV]
+    gce_mixing_coef: float = 0.3  # MIXING_COEF
+    pcc_parallel_plane: str = 'XY'  # XY | YZ | XZ
+    pcc_dist_edge_angstrom: float = 1.0  # DIST_EDGE [angstrom]
+    pcc_gau_c_angstrom: float = 0.1  # GAU_C [angstrom]
 
     @classmethod
     def from_config(cls, values, source_version=None):
@@ -250,14 +326,32 @@ class InputSettings:
             cleaned_solver = raw_solver.strip()
             values['poisson_solver'] = None if cleaned_solver.lower() == 'auto' else cleaned_solver.upper()
         for upper_field in ('mixing_method', 'smearing_method', 'scf_guess',
-                            'hirshfeld_shape_function', 'hirshfeld_reference_charge', 'voronoi_radii'):
+                            'hirshfeld_shape_function', 'hirshfeld_reference_charge', 'voronoi_radii',
+                            'dos_curve_unit', 'dos_broaden_type', 'sccs_derivative_method'):
             if values.get(upper_field) is not None:
                 raw_val = values[upper_field]
                 if not isinstance(raw_val, str):
                     raise KitError(f'Unsupported {upper_field}: {raw_val}')
                 cleaned = raw_val.strip()
                 values[upper_field] = None if cleaned.lower() == 'auto' else cleaned.upper()
-        for name in ('cell', 'kpoints', 'cube_stride', 'basis_files', 'potential_files', 'aux_basis_files'):
+        for keep_upper in ('dos_curve_zero', 'band_units', 'surf_dip_dir', 'sccs_method', 'pcc_parallel_plane'):
+            if values.get(keep_upper) is not None:
+                raw_val = values[keep_upper]
+                if not isinstance(raw_val, str):
+                    raise KitError(f'Unsupported {keep_upper}: {raw_val}')
+                values[keep_upper] = raw_val.strip().upper()
+        for keep_lower in ('center_coordinates', 'work_function_axis'):
+            if values.get(keep_lower) is not None:
+                raw_val = values[keep_lower]
+                if not isinstance(raw_val, str):
+                    raise KitError(f'Unsupported {keep_lower}: {raw_val}')
+                values[keep_lower] = raw_val.strip().lower()
+        if 'band_kpoint_sets' in values:
+            try:
+                values['band_kpoint_sets'] = parse_band_kpoint_sets(values['band_kpoint_sets'])
+            except ValueError as exc:
+                raise KitError(str(exc)) from exc
+        for name in ('cell', 'kpoints', 'cube_stride', 'center_point', 'basis_files', 'potential_files', 'aux_basis_files'):
             if values.get(name) is not None:
                 values[name] = tuple(values[name])
         return cls(**values)
@@ -500,6 +594,9 @@ class DFTInputPlan:
     scf_config: ScfConfig
     restart_config: RestartConfig
     population_config: PopulationConfig
+    electronic_structure_config: ElectronicStructureConfig
+    surface_config: SurfaceConfig
+    electrochem_config: ElectrochemConfig
     solver: str
     solver_origin: str
     optimizing: bool
@@ -596,8 +693,8 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     if s.cube_stride is not None:
         if len(s.cube_stride) != 3 or any(type(v) is not int or v < 1 for v in s.cube_stride):
             raise KitError("cube_stride requires three positive integers")
-        if not (density_enabled or s.hartree_potential or s.mo_cubes):
-            raise KitError("cube_stride requires --electron-density, --spin-density, --hartree-potential or --mo-cubes")
+        if not (density_enabled or s.hartree_potential or s.work_function or s.mo_cubes):
+            raise KitError("cube_stride requires --electron-density, --spin-density, --hartree-potential, --work-function or --mo-cubes")
     stride = s.cube_stride if s.cube_stride is not None else (1, 1, 1)
     density_each = dict(PRINT_EACH)
     if len(s.kpoints) != 3 or any(type(v) is not int or v < 1 for v in s.kpoints):
@@ -632,6 +729,12 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     periodic_preview = resolve_periodicity(structure, s)
     solver, solver_origin = resolve_poisson_solver(s, periodic_preview)
     periodic, positions, cell, translated = resolve_geometry(structure, s, poisson_solver=solver)
+    raw_surface = validate_surface_raw(s)
+    slab_shift = None
+    if raw_surface.center_mode.startswith("slab-"):
+        positions, slab_shift = apply_slab_centering(positions, cell, center_mode=raw_surface.center_mode, periodic=periodic)
+        positions = [[geometry_number(v) for v in row] for row in positions]
+        translated = True
     constraints_active = optimizing or (s.run_type == vibration.TASK and periodic == 'XYZ')
     if constraints_active and not optimizing:
         selection, fixed_atoms = resolve_fixed_atoms(s.fixed_atoms, len(structure.symbols), True, s.cp2k_version)
@@ -648,6 +751,18 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
     restart_filename = s.project+'-RESTART'+('.wfn' if s.kpoints == (1, 1, 1) else '.kp')
     restart_config = resolve_restart_config(s, default_restart_filename=restart_filename, optimizing=optimizing)
     population_config, population_warnings = resolve_population_config(s)
+    electronic_structure_config, electronic_warnings = resolve_electronic_structure_config(
+        s, natoms=len(structure.symbols), periodic=periodic, all_electron=all_electron
+    )
+    if electronic_structure_config.dos.ldos_selection != s.ldos_atoms:
+        s = replace(s, ldos_atoms=electronic_structure_config.dos.ldos_selection)
+    surface_config, surface_warnings = resolve_surface_config(
+        s, periodic=periodic, solver=solver, cell=cell, all_electron=all_electron, slab_shift=slab_shift
+    )
+    electrochem_config, electrochem_warnings = resolve_electrochem_config(
+        s, periodic=periodic, solver=solver, cell=cell, all_electron=all_electron,
+        scf_config=scf_config, surface_dipole_correction=surface_config.surface_dipole_correction,
+    )
     if vib:
         solver = vib['poisson_solver']
         solver_origin = vib['poisson_solver_origin']
@@ -665,6 +780,9 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
             warnings.append(vibration.SMEARING_WARNING)
     warnings.extend(restart_config.warnings)
     warnings.extend(population_warnings)
+    warnings.extend(electronic_warnings)
+    warnings.extend(surface_warnings)
+    warnings.extend(electrochem_warnings)
     if s.fixed_atoms != 'off' and not constraints_active:
         warnings.append('Fixed-atom selection is retained but inactive outside GEO_OPT/CELL_OPT and periodic partial-Hessian VIBRATIONAL_ANALYSIS.')
     if fixed_atoms and s.run_type == 'CELL_OPT':
@@ -837,6 +955,9 @@ def prepare_dft_input(structure: Structure, settings: InputSettings, *, _common_
         scf_config=scf_config,
         restart_config=restart_config,
         population_config=population_config,
+        electronic_structure_config=electronic_structure_config,
+        surface_config=surface_config,
+        electrochem_config=electrochem_config,
         solver=solver,
         solver_origin=solver_origin,
         optimizing=optimizing,
@@ -876,7 +997,8 @@ def render_dft_input(plan: DFTInputPlan) -> str:
     lines += ['  &DFT', *(f'    BASIS_SET_FILE_NAME {cp2k_long_path(file)}' for file in plan.emitted_basis_files),
               f'    POTENTIAL_FILE_NAME {cp2k_long_path(plan.emitted_potential)}',
               *render_wfn_restart_file_lines(plan.restart_config), f"    CHARGE {s.charge}",
-              f"    MULTIPLICITY {s.multiplicity}", f"    UKS {'T' if plan.uks else 'F'}", *ri_dft_lines(plan.hfx),
+              f"    MULTIPLICITY {s.multiplicity}", f"    UKS {'T' if plan.uks else 'F'}",
+              *render_dft_dipole_lines(plan.surface_config), *ri_dft_lines(plan.hfx),
               "    &QS", f"      METHOD {plan.qs_method}", f"      EPS_DEFAULT {scientific_number(plan.effective_qs_eps)}",
               *(f"      {key} {scientific_number(value)}" for key, value in (plan.gapw['qs'] if plan.gapw else {}).items()), "    &END QS",
               "    &MGRID", f"      CUTOFF [Ry] {num(s.cutoff)}", f"      REL_CUTOFF [Ry] {num(s.rel_cutoff)}",
@@ -894,8 +1016,10 @@ def render_dft_input(plan: DFTInputPlan) -> str:
     else:
         added_mos = ' '.join([str(s.added_mos)] * (2 if plan.uks else 1))
         lines += [f"      ADDED_MOS {added_mos}", "      &DIAGONALIZATION", "        ALGORITHM STANDARD", "      &END DIAGONALIZATION",
-                  *render_mixing_lines(plan.scf_config), *render_smearing_lines(plan.scf_config)]
-    lines += [*render_scf_print_restart_lines(plan.restart_config), '    &END SCF', *admm_lines(plan.admm),
+                  *render_mixing_lines(plan.scf_config), *render_smearing_lines(plan.scf_config),
+                  *render_scf_gce_lines(plan.electrochem_config)]
+    lines += [*render_scf_print_restart_lines(plan.restart_config), '    &END SCF',
+              *render_dft_sccs_pcc_lines(plan.electrochem_config), *admm_lines(plan.admm),
               '    &XC', *xc_lines(s.functional, plan.method_profile), *hf_lines(plan.hfx)]
     if s.dispersion != "none":
         lines += ["      &VDW_POTENTIAL", "        POTENTIAL_TYPE PAIR_POTENTIAL", "        &PAIR_POTENTIAL",
@@ -912,7 +1036,8 @@ def render_dft_input(plan: DFTInputPlan) -> str:
     lines += ["    &END XC"]
     if s.kpoints != (1, 1, 1):
         lines += ["    &KPOINTS", "      SCHEME MONKHORST-PACK " + " ".join(map(str, s.kpoints)), "    &END KPOINTS"]
-    if plan.density_enabled or s.hartree_potential or s.mo_cubes or plan.population_config.any_enabled:
+    if (plan.density_enabled or s.hartree_potential or s.work_function or s.mo_cubes
+            or plan.population_config.any_enabled or plan.electronic_structure_config.any_enabled):
         lines += ["    &PRINT"]
         if plan.density_enabled:
             lines += ["      &E_DENSITY_CUBE ON",
@@ -922,11 +1047,12 @@ def render_dft_input(plan: DFTInputPlan) -> str:
             lines += ["        &END EACH", "      &END E_DENSITY_CUBE"]
         lines += extra_cube_lines(plan.extra_cubes)
         lines += render_population_lines(plan.population_config)
+        lines += render_electronic_structure_lines(plan.electronic_structure_config)
         lines += ["    &END PRINT"]
     lines += ["  &END DFT", "  &SUBSYS", "    &CELL"]
     lines += [f"      {axis}" + "".join(f" {v:14.8f}" for v in row) for axis, row in zip("ABC", plan.cell)]
     lines += [f"      PERIODIC {plan.periodic}",
-              "    &END CELL", "    &COORD"]
+              "    &END CELL", *render_topology_center_lines(plan.surface_config), "    &COORD"]
     lines += [f"      {el:<8}" + "".join(f" {v:13.8f}" for v in row)
               for el, row in zip(plan.atom_labels, plan.positions)]
     lines += ["    &END COORD"]
@@ -1002,6 +1128,9 @@ def build_dft_manifest(plan: DFTInputPlan, text: str | None = None) -> dict:
                                 "runtime_validated": False},
                 "extra_cube_output": copy.deepcopy(plan.extra_cubes),
                 "population_output": population_manifest_section(plan.population_config),
+                "electronic_structure_output": electronic_structure_manifest_section(plan.electronic_structure_config),
+                "surface_controls": surface_manifest_section(plan.surface_config),
+                "electrochemistry_controls": electrochem_manifest_section(plan.electrochem_config),
                 "density_output": {"enabled": bool(plan.density_enabled),
                                    "electron_density": bool(plan.density_enabled),
                                    "spin_density": bool(plan.density_enabled and plan.uks),
@@ -1083,6 +1212,10 @@ def prepare_input(structure: Structure, settings: InputSettings, *, _common_ngri
     from .xtb import METHODS, prepare_xtb
     vibration.validate_request(settings)
     validate_cube_requests(settings)
+    validate_population_raw(settings)
+    validate_electronic_structure_raw(settings)
+    validate_surface_raw(settings)
+    validate_electrochem_raw(settings)
     if settings.method not in METHODS:
         raise KitError(f'Unsupported method: {settings.method}')
     if settings.method != 'DFT':
@@ -1175,6 +1308,10 @@ def generate_input(structure: Structure, settings: InputSettings, *, _common_ngr
     from .xtb import METHODS
     vibration.validate_request(settings)
     validate_cube_requests(settings)
+    validate_population_raw(settings)
+    validate_electronic_structure_raw(settings)
+    validate_surface_raw(settings)
+    validate_electrochem_raw(settings)
     if settings.method not in METHODS:
         raise KitError(f'Unsupported method: {settings.method}')
     if settings.method == 'DFT':

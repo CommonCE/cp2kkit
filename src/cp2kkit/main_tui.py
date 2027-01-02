@@ -39,12 +39,15 @@ ANALYSIS_GROUPS = {
                                             ('parse', 'Parse & export output'),
                                             ('plot', 'Plot energy / SCF / convergence'),
                                             ('match_trajectory', 'Match trajectory to output'),
-                                            ('populations', 'Atomic population charges (.out / .voronoi)'))),
+                                            ('populations', 'Atomic population charges (.out / .voronoi)'),
+                                            ('dos', 'Electronic DOS / PDOS (.pdos / .dos / .bs)'),
+                                            ('band_structure', 'Band structure (.bs)'))),
     'cube_analysis': ('CUBE analysis', (('cube_check', 'Check scalar CUBE'),
                                         ('cube_diff', 'Subtract density CUBEs'),
                                         ('cube_planar', 'Planar averages and cumulative integrals'),
                                         ('cube_mo', 'Analyze molecular orbital CUBE'),
-                                        ('cube_esp', 'Analyze electrostatic potential (ESP) CUBE'))),
+                                        ('cube_esp', 'Analyze electrostatic potential (ESP) CUBE'),
+                                        ('work_function', 'Work function (v_hartree CUBE + Fermi)'))),
 }
 
 
@@ -800,6 +803,132 @@ def shermo_analysis(menu, report):
         menu.show(f'Generated path: {Path(path).resolve()}')
 
 
+def dos_analysis(menu):
+    from .dos_results import analyze_dos, export_dos_spectrum
+    first = required_path(menu, 'CP2K .pdos / .dos / .bs path')
+    paths = [first]
+    while True:
+        raw = menu.ask('Additional .pdos path (Enter finishes; back/cancel/q): ')
+        if not raw:
+            break
+        if raw.lower() in {'0', 'back'}:
+            raise Cancelled
+        paths.append(str(Path(raw).expanduser()))
+    fwhm_raw = menu.ask('Broadening FWHM [eV] [0.1]: ')
+    if fwhm_raw.lower() in {'0', 'back'}:
+        raise Cancelled
+    if not fwhm_raw:
+        fwhm = 0.1
+    else:
+        try:
+            fwhm = float(fwhm_raw)
+        except ValueError as exc:
+            raise KitError('Broadening FWHM must be a positive finite number') from exc
+    report = analyze_dos(paths, fwhm_ev=fwhm)
+    menu.show(f"DOS mode: {report['source_mode']}; points={report['points']}; zero={report['energy_zero_resolved']}")
+    if report['e_fermi_ev'] is not None:
+        menu.show(f"E(Fermi): {report['e_fermi_ev']:.4f} eV")
+    if report['band_gap_ev'] is not None:
+        menu.show(f"Estimated gap: {report['band_gap_ev']:.4f} eV ({report['gap_type']})")
+    menu.show('Curves: ' + ', '.join(report['curves'].keys()))
+    for warning in report.get('warnings', ()):
+        menu.show(f'Warning: {warning}')
+    while True:
+        raw = menu.ask('Enter/0/back returns; c exports CSV+JSON; p plots PNG+CSV+JSON; d details; q exits: ').lower()
+        if raw in {'', '0', 'back'}:
+            return
+        if raw == 'd':
+            meta = {k: v for k, v in report.items() if k not in {'energy_ev', 'curves'}}
+            meta['curve_columns'] = list(report['curves'].keys())
+            from .io import json_text
+            menu.show(json_text(meta))
+        elif raw in {'c', 'p'}:
+            out = required_path(menu, 'New DOS PNG path' if raw == 'p' else 'New DOS CSV path')
+            written = export_dos_spectrum(out, report, plot_png=(raw == 'p'))
+            for item in written:
+                menu.show(f'Generated path: {item}')
+        else:
+            menu.show('Error: Select c, p, d, or Enter.')
+
+
+def band_structure_analysis(menu):
+    from .band_results import export_band_structure, parse_band_structure
+    path = required_path(menu, 'CP2K .bs band-structure path')
+    report = parse_band_structure(path)
+    menu.show(f"Band structure: sets={report['set_count']}, k-points/spin={report['total_kpoints_per_spin']}, "
+              f"bands={report['band_count']}, spin_polarized={report['spin_polarized']}")
+    menu.show(f"Gap type: {report['gap_type']}; indirect={report['indirect_gap_ev']}; direct={report['direct_gap_ev']}")
+    for warning in report.get('warnings', ()):
+        menu.show(f'Warning: {warning}')
+    while True:
+        raw = menu.ask('Enter/0/back returns; c exports CSV+JSON; p plots PNG+CSV+JSON; d details; q exits: ').lower()
+        if raw in {'', '0', 'back'}:
+            return
+        if raw == 'd':
+            from .io import json_text
+            menu.show(json_text({k: v for k, v in report.items() if k != 'points'}))
+        elif raw in {'c', 'p'}:
+            out = required_path(menu, 'New band PNG path' if raw == 'p' else 'New band CSV path')
+            written = export_band_structure(out, report, plot_png=(raw == 'p'))
+            for item in written:
+                menu.show(f'Generated path: {item}')
+        else:
+            menu.show('Error: Select c, p, d, or Enter.')
+
+
+def work_function_analysis(menu):
+    from .workfunction import compute_work_function, export_work_function
+    cube_path = required_path(menu, 'CP2K v_hartree CUBE path')
+    axis = analysis_choice(menu, 'Slab normal grid axis', ('x', 'y', 'z'), 'z')
+    out_raw = menu.ask('CP2K .out/.pdos path for Fermi energy (Enter to type explicit Fermi energy; 0/back returns): ')
+    if out_raw.lower() in {'0', 'back'}:
+        raise Cancelled
+    output_file = str(Path(out_raw).expanduser()) if out_raw else None
+    fermi_val = None
+    fermi_unit = 'hartree'
+    if output_file is None:
+        fermi_raw = menu.ask('Explicit Fermi energy (0/back returns): ')
+        if fermi_raw.lower() in {'back'}:
+            raise Cancelled
+        if not fermi_raw:
+            raise KitError('Explicit Fermi energy is required when no .out/.pdos path is given')
+        try:
+            fermi_val = float(fermi_raw)
+        except ValueError as exc:
+            raise KitError('Explicit Fermi energy must be a finite number') from exc
+        fermi_unit = analysis_choice(menu, 'Fermi energy unit', ('hartree', 'eV'), 'eV')
+    report = compute_work_function(
+        cube_path,
+        axis=axis,
+        output_file=output_file,
+        fermi_energy=fermi_val,
+        fermi_unit=fermi_unit,
+    )
+    menu.show(f"Mode: {report['mode']}; E_F = {report['fermi_energy_ev']:.4f} eV")
+    if report['mode'] == 'dipole_corrected_dual_plateau':
+        menu.show(f"Lower side: V_vac = {report['vacuum_lower_ev']:.4f} eV, Phi = {report['work_function_lower_ev']:.4f} eV")
+        menu.show(f"Upper side: V_vac = {report['vacuum_upper_ev']:.4f} eV, Phi = {report['work_function_upper_ev']:.4f} eV")
+        menu.show(f"Dipole step: {report['dipole_step_ev']:+.4f} eV")
+    else:
+        menu.show(f"V_vac = {report['vacuum_level_ev']:.4f} eV, Phi = {report['work_function_ev']:.4f} eV (std={report['vacuum_std_ev']:.4f} eV)")
+    for warning in report.get('warnings', ()):
+        menu.show(f'Warning: {warning}')
+    while True:
+        raw = menu.ask('Enter/0/back returns; c exports CSV+JSON; p plots PNG+CSV+JSON; d details; q exits: ').lower()
+        if raw in {'', '0', 'back'}:
+            return
+        if raw == 'd':
+            from .io import json_text
+            menu.show(json_text({k: v for k, v in report.items() if k != 'planes'}))
+        elif raw in {'c', 'p'}:
+            out = required_path(menu, 'New work-function PNG path' if raw == 'p' else 'New work-function CSV path')
+            written = export_work_function(out, report, plot_png=(raw == 'p'))
+            for item in written:
+                menu.show(f'Generated path: {item}')
+        else:
+            menu.show('Error: Select c, p, d, or Enter.')
+
+
 def analysis(menu, action):
     if action == 'parse':
         return parse_analysis(menu)
@@ -807,6 +936,12 @@ def analysis(menu, action):
         return match_trajectory_analysis(menu)
     if action == 'populations':
         return population_analysis(menu)
+    if action == 'dos':
+        return dos_analysis(menu)
+    if action == 'band_structure':
+        return band_structure_analysis(menu)
+    if action == 'work_function':
+        return work_function_analysis(menu)
     if action == 'cube_mo':
         return mo_analysis(menu)
     if action == 'cube_esp':

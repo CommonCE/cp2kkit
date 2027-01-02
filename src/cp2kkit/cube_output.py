@@ -31,7 +31,8 @@ def validate_cube_requests(settings):
             raise KitError(f'{name} must be a nonnegative integer (all-orbital -1 is not enabled)')
     if not settings.mo_cubes and (settings.mo_nhomo, settings.mo_nlumo) != (1, 1):
         raise KitError('Nondefault mo_nhomo/mo_nlumo require mo_cubes; reset both to 1 to disable')
-    if not (settings.hartree_potential or settings.mo_cubes):
+    want_potential = settings.hartree_potential or getattr(settings, 'work_function', False)
+    if not (want_potential or settings.mo_cubes):
         return
     if settings.method != 'DFT':
         raise KitError('Potential/orbital CUBE output requires DFT/GPW, not GFN-xTB')
@@ -43,10 +44,13 @@ def validate_cube_requests(settings):
 
 def resolve_extra_cubes(settings, *, all_electron, electrons, uks, stride):
     """Return effective metadata/warnings without changing spin, solver or orbitals."""
-    active = settings.hartree_potential or settings.mo_cubes
+    want_potential = settings.hartree_potential or getattr(settings, 'work_function', False)
+    active = want_potential or settings.mo_cubes
     if active and all_electron:
         raise KitError('Potential/orbital CUBE output currently supports GPW pseudopotentials, not GAPW')
-    if active and settings.kpoints != (1, 1, 1):
+    if settings.mo_cubes and settings.kpoints != (1, 1, 1):
+        raise KitError('Potential/orbital CUBE output currently supports Gamma only')
+    if settings.hartree_potential and not getattr(settings, 'work_function', False) and settings.kpoints != (1, 1, 1):
         raise KitError('Potential/orbital CUBE output currently supports Gamma only')
     if settings.mo_cubes:
         from .scf_settings import smearing_requested
@@ -59,7 +63,7 @@ def resolve_extra_cubes(settings, *, all_electron, electrons, uks, stride):
         if settings.scf == 'diag' and settings.added_mos < settings.mo_nlumo:
             raise KitError('MO CUBEs with diagonalization require explicit added_mos >= mo_nlumo; solver/settings are not changed')
     warnings = []
-    if settings.hartree_potential:
+    if want_potential:
         warnings.append('V_HARTREE_CUBE is the native electron+ion electrostatic potential in atomic units, with opposite sign to the usual physical ESP; no sign conversion is performed. Periodic potential zero is reference-dependent; not a work function or all-electron nuclear ESP.')
     if settings.mo_cubes:
         warnings.append('MO_CUBES writes signed wavefunction amplitudes, not electron density. UKS writes separate spin channels; orbital phase is arbitrary. Requested counts are not a guarantee of available basis states or converged virtual eigenstates.')
@@ -79,7 +83,7 @@ def resolve_extra_cubes(settings, *, all_electron, electrons, uks, stride):
                 'manual_source': MANUAL_ROOT+section+'.html',
                 'sources': {key: dict(value) for key, value in REFERENCES.items()}}
 
-    potential = common(settings.hartree_potential, 'V_HARTREE_CUBE')
+    potential = common(want_potential, 'V_HARTREE_CUBE')
     potential.update({'scalar_unit': 'atomic unit of electrostatic potential',
                       'meaning': 'native CP2K electron+ion electrostatic potential',
                       'physical_esp_sign_factor': -1, 'sign_conversion_applied': False})

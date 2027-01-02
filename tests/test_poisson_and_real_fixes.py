@@ -207,7 +207,19 @@ class RealCp2k20262FixtureTests(unittest.TestCase):
             projects = discover(REAL_FIXTURES)
             self.assertEqual(
                 [p.name for p in projects],
-                ["h2o", "o2", "si2", "si2-1", "w_auto", "water_maxstep", "water_opt", "water_scffail"],
+                [
+                    "h2o",
+                    "h2o_sccs",
+                    "o2",
+                    "si2",
+                    "si2-1",
+                    "slab_gce",
+                    "slab_wf",
+                    "w_auto",
+                    "water_maxstep",
+                    "water_opt",
+                    "water_scffail",
+                ],
             )
 
 

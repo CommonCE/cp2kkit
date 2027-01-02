@@ -41,6 +41,13 @@ STRING_SETTINGS = frozenset({
     "ri_basis_size",
     "ri_metric",
     "admm_variant",
+    "ldos_atoms",
+    "band_units",
+    "center_coordinates",
+    "surf_dip_dir",
+    "work_function_axis",
+    "sccs_method",
+    "pcc_parallel_plane",
 })
 NULLABLE_STRING_SETTINGS = frozenset({
     "project",
@@ -55,6 +62,11 @@ NULLABLE_STRING_SETTINGS = frozenset({
     "hirshfeld_shape_function",
     "hirshfeld_reference_charge",
     "voronoi_radii",
+    "dos_curve_unit",
+    "dos_curve_zero",
+    "dos_broaden_type",
+    "band_file_name",
+    "sccs_derivative_method",
 })
 BOOL_SETTINGS = frozenset({
     "electron_density",
@@ -77,6 +89,16 @@ BOOL_SETTINGS = frozenset({
     "hirshfeld_self_consistent",
     "voronoi",
     "libvori_available",
+    "dos",
+    "dos_curve",
+    "pdos",
+    "pdos_components",
+    "band_structure",
+    "surface_dipole_correction",
+    "surf_dip_switch",
+    "work_function",
+    "sccs",
+    "gce",
 })
 INT_SETTINGS = frozenset({
     "charge",
@@ -88,6 +110,8 @@ INT_SETTINGS = frozenset({
     "mo_nlumo",
     "wfn_restart_backup_copies",
     "motion_restart_backup_copies",
+    "band_npoints",
+    "band_added_mos",
 })
 NULLABLE_INT_SETTINGS = frozenset({
     "multiplicity",
@@ -98,6 +122,9 @@ NULLABLE_INT_SETTINGS = frozenset({
     "fragment_a_multiplicity",
     "fragment_b_charge",
     "fragment_b_multiplicity",
+    "dos_nlumo",
+    "dos_ndigits",
+    "sccs_max_iter",
 })
 FLOAT_SETTINGS = frozenset({
     "vacuum",
@@ -108,6 +135,10 @@ FLOAT_SETTINGS = frozenset({
     "xtb_accuracy",
     "hf_eps_schwarz",
     "ri_eps_filter",
+    "sccs_dielectric",
+    "gce_mixing_coef",
+    "pcc_dist_edge_angstrom",
+    "pcc_gau_c_angstrom",
 })
 NULLABLE_FLOAT_SETTINGS = frozenset({
     "eps_scf",
@@ -123,6 +154,21 @@ NULLABLE_FLOAT_SETTINGS = frozenset({
     "pbeh_fraction",
     "ri_cutoff_radius",
     "vibration_displacement_bohr",
+    "dos_delta_e",
+    "dos_broaden_width_ev",
+    "dos_voigt_mixing",
+    "surf_dip_pos",
+    "sccs_rho_min",
+    "sccs_rho_max",
+    "sccs_r_solv",
+    "sccs_f0",
+    "sccs_gamma",
+    "sccs_alpha",
+    "sccs_beta",
+    "sccs_eps_sccs",
+    "sccs_eps_scf",
+    "sccs_mixing",
+    "gce_target_workfunction_ev",
 })
 
 _SOURCE_REF_SCHEMA: dict[str, Any] = {
@@ -381,6 +427,29 @@ def _settings_input_schema() -> dict[str, Any]:
             "minItems": 2,
             "maxItems": 2,
         },
+    }
+    props["center_point"] = {
+        "anyOf": [
+            {"type": "null"},
+            {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        ]
+    }
+    props["band_kpoint_sets"] = {
+        "anyOf": [
+            {"type": "string"},
+            {
+                "type": "array",
+                "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                        "type": "array",
+                        "minItems": 4,
+                        "maxItems": 4,
+                    },
+                },
+            },
+        ]
     }
     return {
         "type": "object",
@@ -1260,6 +1329,280 @@ _COMPUTE_THERMO_DATA_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+_ANALYZE_DOS_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1, "maxLength": MAX_PATH_BYTES},
+            "description": "One or more workspace-relative CP2K .pdos, .dos, curve, or .bs paths.",
+        },
+        "lineshape": {"type": "string", "enum": ["gaussian", "lorentzian", "pseudo_voigt"]},
+        "fwhm_ev": {"type": "number", "exclusiveMinimum": 0.0},
+        "voigt_mixing": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        "energy_zero": {"type": "string", "enum": ["auto", "fermi", "hoco", "absolute"]},
+        "e_min_ev": {"type": "number"},
+        "e_max_ev": {"type": "number"},
+        "points": {"type": "integer", "minimum": 2, "maximum": 50001},
+        "occ_threshold": {"type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 2.0},
+        "fermi_energy_ev": {"type": "number"},
+    },
+    "required": ["paths"],
+    "additionalProperties": False,
+}
+
+_ANALYZE_DOS_DATA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "source_mode": {"type": "string"},
+        "software": {"const": "CP2K"},
+        "sources": {"type": "array", "items": _SOURCE_REF_SCHEMA},
+        "spin_polarized": {"type": "boolean"},
+        "energy_unit": {"const": "eV"},
+        "dos_unit": {"type": "string"},
+        "energy_zero_requested": {"type": "string"},
+        "energy_zero_resolved": {"type": "string"},
+        "energy_reference_ev": {"type": "number"},
+        "e_fermi_ev": {"type": ["number", "null"]},
+        "e_hoco_ev": {"type": ["number", "null"]},
+        "gap_type": {"type": "string"},
+        "band_gap_ev": {"type": ["number", "null"]},
+        "direct_gap_ev": {"type": ["number", "null"]},
+        "vbm_ev": {"type": ["number", "null"]},
+        "cbm_ev": {"type": ["number", "null"]},
+        "broadening": {"type": "object"},
+        "range_ev": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "total_points": {"type": "integer", "minimum": 2},
+        "sampled_points": {"type": "integer", "minimum": 2},
+        "downsampled": {"type": "boolean"},
+        "curve_columns": {"type": "array", "items": {"type": "string"}},
+        "kinds": {"type": "array", "items": {"type": "object"}},
+        "sample_energy_ev": {"type": "array", "items": {"type": "number"}},
+        "sample_total_dos": {"type": ["array", "null"], "items": {"type": "number"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "source_mode",
+        "software",
+        "sources",
+        "spin_polarized",
+        "energy_unit",
+        "dos_unit",
+        "energy_zero_requested",
+        "energy_zero_resolved",
+        "energy_reference_ev",
+        "e_fermi_ev",
+        "e_hoco_ev",
+        "gap_type",
+        "band_gap_ev",
+        "direct_gap_ev",
+        "vbm_ev",
+        "cbm_ev",
+        "broadening",
+        "range_ev",
+        "total_points",
+        "sampled_points",
+        "downsampled",
+        "curve_columns",
+        "kinds",
+        "sample_energy_ev",
+        "sample_total_dos",
+        "warnings",
+    ],
+    "additionalProperties": False,
+}
+
+_ANALYZE_BAND_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_PATH_BYTES,
+            "description": "Workspace-relative POSIX path to a CP2K .bs band-structure file.",
+        },
+        "structure_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_PATH_BYTES,
+            "description": "Optional workspace-relative structure file providing cell vectors for reciprocal angstrom^-1 k-path distance.",
+        },
+        "frame": {"type": "integer"},
+        "output_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_PATH_BYTES,
+            "description": "Optional workspace-relative CP2K .out/.log/.pdos file to extract E(Fermi).",
+        },
+        "segment": {"type": "integer", "minimum": 1},
+        "occ_threshold": {"type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 2.0},
+        "energy_zero": {"type": "string", "enum": ["auto", "vbm", "fermi", "absolute"]},
+        "fermi_energy_ev": {"type": "number"},
+    },
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+_ANALYZE_BAND_DATA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "source": _SOURCE_REF_SCHEMA,
+        "software": {"const": "CP2K"},
+        "observed_energy_unit": {"type": "string"},
+        "energy_unit": {"const": "eV"},
+        "k_distance_unit": {"type": "string"},
+        "k_distance_convention": {"type": "string"},
+        "spin_polarized": {"type": "boolean"},
+        "spins": {"type": "array", "items": {"type": "integer"}},
+        "occ_threshold": {"type": "number"},
+        "energy_zero_requested": {"type": "string"},
+        "energy_zero_resolved": {"type": "string"},
+        "energy_reference_ev": {"type": "number"},
+        "fermi_energy_ev": {"type": ["number", "null"]},
+        "set_count": {"type": "integer", "minimum": 1},
+        "total_kpoints_per_spin": {"type": "integer", "minimum": 1},
+        "band_count": {"type": "integer", "minimum": 1},
+        "gap_type": {"type": "string"},
+        "indirect_gap_ev": {"type": ["number", "null"]},
+        "direct_gap_ev": {"type": ["number", "null"]},
+        "vbm": {"type": ["object", "null"]},
+        "cbm": {"type": ["object", "null"]},
+        "direct_gap": {"type": ["object", "null"]},
+        "spin_summaries": {"type": "array", "items": {"type": "object"}},
+        "sets": {"type": "array", "items": {"type": "object"}},
+        "ticks": {"type": "array", "items": {"type": "object"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "source",
+        "software",
+        "observed_energy_unit",
+        "energy_unit",
+        "k_distance_unit",
+        "k_distance_convention",
+        "spin_polarized",
+        "spins",
+        "occ_threshold",
+        "energy_zero_requested",
+        "energy_zero_resolved",
+        "energy_reference_ev",
+        "fermi_energy_ev",
+        "set_count",
+        "total_kpoints_per_spin",
+        "band_count",
+        "gap_type",
+        "indirect_gap_ev",
+        "direct_gap_ev",
+        "vbm",
+        "cbm",
+        "direct_gap",
+        "spin_summaries",
+        "sets",
+        "ticks",
+        "warnings",
+    ],
+    "additionalProperties": False,
+}
+
+_COMPUTE_WF_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "cube_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_PATH_BYTES,
+            "description": "Workspace-relative POSIX path to a CP2K v_hartree .cube file.",
+        },
+        "axis": {"type": "string", "enum": ["x", "y", "z"]},
+        "potential_convention": {"type": "string", "enum": ["auto", "cp2k-v-hartree", "electron-potential"]},
+        "output_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_PATH_BYTES,
+            "description": "Workspace-relative CP2K .out/.log/.pdos file for Fermi energy (and optional slab dipole).",
+        },
+        "segment": {"type": "integer", "minimum": 1},
+        "fermi_energy": {"type": "number"},
+        "fermi_unit": {"type": "string", "enum": ["hartree", "eV"]},
+        "vacuum_window": {
+            "type": "array",
+            "items": {"type": "number"},
+            "minItems": 2,
+            "maxItems": 2,
+        },
+        "dipole_correction": {"type": ["boolean", "null"]},
+        "slab_margin_angstrom": {"type": "number", "minimum": 0.0},
+        "dialect": {"type": "string", "enum": list(DIALECTS)},
+        "length_unit": {"type": ["string", "null"], "enum": ["bohr", "angstrom", None]},
+        "scalar_type": {"type": "string", "enum": list(SCALAR_TYPES)},
+        "scalar_unit": {"type": "string", "enum": list(SCALAR_UNITS)},
+    },
+    "required": ["cube_path"],
+    "additionalProperties": False,
+}
+
+_COMPUTE_WF_DATA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "software": {"const": "CP2K"},
+        "cube_source": _SOURCE_REF_SCHEMA,
+        "fermi_source": {"anyOf": [_SOURCE_REF_SCHEMA, {"type": "null"}]},
+        "potential_convention": {"type": "string"},
+        "sign_convention": {"type": "string"},
+        "axis": {"type": "string", "enum": ["x", "y", "z"]},
+        "mode": {"type": "string", "enum": ["single_plateau", "dipole_corrected_dual_plateau"]},
+        "energy_unit": {"const": "eV"},
+        "fermi_energy_hartree": {"type": "number"},
+        "fermi_energy_ev": {"type": "number"},
+        "vacuum_level_ev": {"type": "number"},
+        "work_function_ev": {"type": "number"},
+        "vacuum_std_ev": {"type": "number"},
+        "vacuum_lower_ev": {"type": ["number", "null"]},
+        "vacuum_upper_ev": {"type": ["number", "null"]},
+        "work_function_lower_ev": {"type": ["number", "null"]},
+        "work_function_upper_ev": {"type": ["number", "null"]},
+        "dipole_step_ev": {"type": ["number", "null"]},
+        "dipole_step_position_angstrom": {"type": ["number", "null"]},
+        "slab_dipole_e_angstrom": {"type": ["number", "null"]},
+        "plane_count": {"type": "integer", "minimum": 4},
+        "sampled_plane_count": {"type": "integer", "minimum": 4},
+        "downsampled": {"type": "boolean"},
+        "sample_planes": {"type": "array", "items": {"type": "object"}},
+        "validation": {"type": "object"},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "software",
+        "cube_source",
+        "fermi_source",
+        "potential_convention",
+        "sign_convention",
+        "axis",
+        "mode",
+        "energy_unit",
+        "fermi_energy_hartree",
+        "fermi_energy_ev",
+        "vacuum_level_ev",
+        "work_function_ev",
+        "vacuum_std_ev",
+        "vacuum_lower_ev",
+        "vacuum_upper_ev",
+        "work_function_lower_ev",
+        "work_function_upper_ev",
+        "dipole_step_ev",
+        "dipole_step_position_angstrom",
+        "slab_dipole_e_angstrom",
+        "plane_count",
+        "sampled_plane_count",
+        "downsampled",
+        "sample_planes",
+        "validation",
+        "warnings",
+    ],
+    "additionalProperties": False,
+}
+
 
 @dataclass(frozen=True)
 class ToolSpec:
@@ -1355,6 +1698,38 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         ),
         input_schema=_COMPUTE_THERMO_INPUT_SCHEMA,
         output_schema=_envelope_output_schema(_COMPUTE_THERMO_DATA_SCHEMA),
+    ),
+    ToolSpec(
+        name="cp2kkit_analyze_dos",
+        title="Analyze CP2K electronic DOS/PDOS",
+        description=(
+            "Parse and broaden CP2K .pdos, .dos, 2026.2 &CURVE, or .bs eigenvalue files within "
+            "workspace boundaries, returning Fermi/HOCO alignment, gap summary, kind shells, and "
+            "a bounded sampled DOS curve without invoking external viewers or writers."
+        ),
+        input_schema=_ANALYZE_DOS_INPUT_SCHEMA,
+        output_schema=_envelope_output_schema(_ANALYZE_DOS_DATA_SCHEMA),
+    ),
+    ToolSpec(
+        name="cp2kkit_analyze_band_structure",
+        title="Analyze CP2K .bs band structure",
+        description=(
+            "Parse a workspace CP2K .bs band-structure file to extract VBM, CBM, direct and "
+            "indirect band gaps, k-path high-symmetry ticks, and spin-channel summaries."
+        ),
+        input_schema=_ANALYZE_BAND_INPUT_SCHEMA,
+        output_schema=_envelope_output_schema(_ANALYZE_BAND_DATA_SCHEMA),
+    ),
+    ToolSpec(
+        name="cp2kkit_compute_work_function",
+        title="Compute slab work function from v_hartree CUBE",
+        description=(
+            "Stream-average a workspace CP2K v_hartree CUBE under fixed byte/voxel budgets and "
+            "combine it with a workspace CP2K .out/.pdos Fermi energy (or explicit Fermi value) "
+            "to compute vacuum level(s), work function(s), and Bengtsson dipole step."
+        ),
+        input_schema=_COMPUTE_WF_INPUT_SCHEMA,
+        output_schema=_envelope_output_schema(_COMPUTE_WF_DATA_SCHEMA),
     ),
     ToolSpec(
         name="cp2kkit_preview_input",

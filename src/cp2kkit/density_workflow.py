@@ -11,7 +11,7 @@ import os
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from .constraints import resolve_atom_indices
+from .constraints import parse_fixed_atoms, resolve_atom_indices
 from .errors import KitError
 from .io import json_text, staged_files
 from .structure import Structure
@@ -94,6 +94,23 @@ def _validate_difference_request(structure, settings):
             'Density-difference bundles do not allow a shared wfn_restart_file because whole, '
             'fragment A, and fragment B have different atom and electron counts'
         )
+    if isinstance(settings.center_coordinates, str) and settings.center_coordinates.strip().lower() != 'off':
+        raise KitError(
+            'Explicit centering (center_coordinates) is incompatible with density_difference (602); '
+            'independent fragment centering breaks common-grid subtraction'
+        )
+    if not isinstance(settings.center_coordinates, str):
+        raise KitError('center_coordinates must be a string')
+    if settings.surface_dipole_correction or settings.work_function:
+        raise KitError('Surface dipole correction and work-function prep (612) cannot be combined with density_difference (602)')
+    try:
+        ldos_active = parse_fixed_atoms(settings.ldos_atoms) != 'off'
+    except ValueError:
+        ldos_active = True
+    if settings.dos or settings.pdos or settings.dos_curve or ldos_active or settings.band_structure:
+        raise KitError('DOS/PDOS and BAND_STRUCTURE controls cannot be combined with density_difference (602)')
+    if settings.sccs or settings.gce:
+        raise KitError('SCCS implicit solvation and GC-SCF cannot be combined with density_difference (602)')
     for name in ('fragment_a_charge', 'fragment_b_charge', 'fragment_a_multiplicity', 'fragment_b_multiplicity'):
         value = getattr(settings, name)
         if type(value) is not int or ('multiplicity' in name and value < 1):
